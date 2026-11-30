@@ -3,8 +3,9 @@
     MiSTer2MEGA65 top level for Jotego's Out Run core (jtoutrun_game).
 
     This replaces the jtframe-generated jtoutrun_game_sdram.v: every SDRAM bus
-    from cfg/mem.yaml is served from FPGA block RAM (stage 1), PCM samples
-    and sprites are stubbed (stage 2 and 3 will move them to HyperRAM/SDRAM).
+    from cfg/mem.yaml is served from FPGA block RAM, except the Sega PCM
+    samples, which come from HyperRAM through a small cache (stage 2).
+    Sprites are still stubbed (stage 3).
 
     Clock: one clock (clk, ~50.318 MHz) for game, clk48 and sound, as on MiSTer
     with JTFRAME_PLL6293. Clock enables are copied from the generated wrapper.
@@ -47,7 +48,18 @@ module jtoutrun_m2m(
     input      [15:0] joyana_l1,    // [7:0] signed steering, 0 = centre
     input      [31:0] dipsw,
     input      [ 3:0] gfx_en,
-    input             pcm_en,       // 0 while the PCM ROM is not connected
+    input             pcm_en,       // 0 mutes the Sega PCM channels
+
+    // HyperRAM (hr_clk domain, Avalon MM, 16-bit words). PCM samples only.
+    // The M2M loader stores one ROM byte per 16-bit word (in bits 7:0).
+    input             hr_clk,
+    input             hr_rst,
+    output            hr_read,
+    output     [31:0] hr_address,
+    output     [ 7:0] hr_burstcount,
+    input      [15:0] hr_readdata,
+    input             hr_readdatavalid,
+    input             hr_waitrequest,
 
     // Video
     output            pxl_cen,
@@ -333,11 +345,28 @@ jtoutrun_game u_game(
 );
 
 // ---------------------------------------------------------------------------
-// Stage 1 stubs
+// PCM samples from HyperRAM (stage 2) through a small line cache
 // ---------------------------------------------------------------------------
-// PCM: 0x80 is silence for the Sega PCM (the core subtracts 0x80)
-assign pcm_data = 8'h80;
-assign pcm_ok   = 1'b1;
+or_pcm_hr #(.BASE(32'h0020_0000)) u_pcmhr(   // = C_HMAP_PCM (x"0200") * 4096 words
+    .clk             ( clk              ),
+    .rst             ( rst              ),
+    .pcm_cs          ( pcm_cs           ),
+    .pcm_addr        ( pcm_addr         ),
+    .pcm_data        ( pcm_data         ),
+    .pcm_ok          ( pcm_ok           ),
+    .hr_clk          ( hr_clk           ),
+    .hr_rst          ( hr_rst           ),
+    .hr_read         ( hr_read          ),
+    .hr_address      ( hr_address       ),
+    .hr_burstcount   ( hr_burstcount    ),
+    .hr_readdata     ( hr_readdata      ),
+    .hr_readdatavalid( hr_readdatavalid ),
+    .hr_waitrequest  ( hr_waitrequest   )
+);
+
+// ---------------------------------------------------------------------------
+// Stage 3 stub
+// ---------------------------------------------------------------------------
 // Sprites: nibble 0xF ends a sprite line and is never drawn, so all ones
 // makes every sprite finish immediately without drawing anything
 assign obj_data = 32'hffff_ffff;
@@ -525,6 +554,107 @@ endmodule
 // ===========================================================================
 // Helpers
 // ===========================================================================
+
+// Sega PCM sample reader: 64 lines x 8 bytes, direct mapped on pcm_addr[8:3].
+// A miss sends the line address to the HyperRAM clock domain (toggle
+// handshake), which reads one 8-word burst and hands the 8 bytes back.
+// pcm_ok stays low until the requested byte is in the cache; the PCM clock
+// enable (jtframe_gated_cen) pauses meanwhile and catches up afterwards.
+module or_pcm_hr #(parameter [31:0] BASE = 32'h0020_0000) (
+    input             clk,
+    input             rst,
+    input             pcm_cs,
+    input      [18:0] pcm_addr,
+    output     [ 7:0] pcm_data,
+    output            pcm_ok,
+
+    input             hr_clk,
+    input             hr_rst,
+    output reg        hr_read = 0,
+    output reg [31:0] hr_address = 0,
+    output     [ 7:0] hr_burstcount,
+    input      [15:0] hr_readdata,
+    input             hr_readdatavalid,
+    input             hr_waitrequest
+);
+assign hr_burstcount = 8'd8;
+
+// ---------------- core clock domain ----------------
+(* ram_style = "distributed" *) reg [7:0] mem[0:511];
+reg  [ 9:0] tags[0:63];
+reg  [63:0] valid = 0;
+wire [ 5:0] idx = pcm_addr[8:3];
+wire        hit = valid[idx] && tags[idx] == pcm_addr[18:9];
+
+assign pcm_data = mem[pcm_addr[8:0]];
+assign pcm_ok   = pcm_cs & hit;
+
+reg         req = 0, busy = 0, filling = 0;
+reg  [15:0] line = 0;                       // pcm_addr[18:3] of the line being fetched
+reg  [ 2:0] fcnt = 0;
+reg         ack;                            // hr domain, declared here for the synchroniser
+(* ASYNC_REG = "TRUE" *) reg [1:0] ack_s = 0;
+reg  [63:0] hr_buf;                         // hr domain
+
+// A request in flight is always completed (also across a core reset), so the
+// req/ack toggles can never pair a new request with an old burst.
+always @(posedge clk) begin
+    ack_s <= { ack_s[0], ack };
+    if( !busy ) begin
+        if( pcm_cs && !hit ) begin
+            line <= pcm_addr[18:3];
+            req  <= ~req;
+            busy <= 1;
+            valid[idx] <= 0;
+        end
+    end else if( !filling ) begin
+        if( ack_s[1] == req ) begin         // burst done, hr_buf is stable
+            filling <= 1;
+            fcnt    <= 0;
+        end
+    end else begin
+        mem[ { line[5:0], fcnt } ] <= hr_buf[ 8*fcnt +: 8 ];
+        fcnt <= fcnt + 3'd1;
+        if( fcnt == 3'd7 ) begin
+            tags[ line[5:0] ]  <= line[15:6];
+            valid[ line[5:0] ] <= 1;
+            filling <= 0;
+            busy    <= 0;
+        end
+    end
+    if( rst ) valid <= 0;                   // reset empties the cache
+end
+
+// ---------------- HyperRAM clock domain ----------------
+(* ASYNC_REG = "TRUE" *) reg [1:0] req_s = 0;
+reg        reading = 0;
+reg  [2:0] rcnt = 0;
+initial ack = 0;
+
+always @(posedge hr_clk) begin
+    req_s <= { req_s[0], req };
+    if( hr_rst ) begin
+        hr_read <= 0;                       // a pending request is served after the reset
+        reading <= 0;
+    end else begin
+        if( hr_read && !hr_waitrequest ) hr_read <= 0;
+        if( !reading && !hr_read && req_s[1] != ack ) begin
+            hr_address <= BASE + { 13'd0, line, 3'd0 };  // line is stable while req is pending
+            hr_read    <= 1;
+            reading    <= 1;
+            rcnt       <= 0;
+        end
+        if( reading && hr_readdatavalid ) begin
+            hr_buf[ 8*rcnt +: 8 ] <= hr_readdata[7:0];
+            rcnt <= rcnt + 3'd1;
+            if( rcnt == 3'd7 ) begin
+                reading <= 0;
+                ack     <= req_s[1];
+            end
+        end
+    end
+end
+endmodule
 
 // Byte-writable ROM with one synchronous read port. LANES = bytes per word.
 // Write address is a byte address; byte k of a word lands on D[8k+7:8k].

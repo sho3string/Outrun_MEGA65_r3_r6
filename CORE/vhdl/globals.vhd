@@ -121,7 +121,12 @@ constant VRAM_ADDR_WIDTH      : natural := f_log2(CHAR_MEM_SIZE);
 
 constant C_HMAP_M2M           : std_logic_vector(15 downto 0) := x"0000";     -- Reserved for the M2M framework
 constant C_HMAP_DEMO          : std_logic_vector(15 downto 0) := x"0200";     -- Start address reserved for core
--- Stage 2/3 (not used yet): PCM samples and sprites will be auto-loaded into HyperRAM above C_HMAP_DEMO
+
+-- Sega PCM samples: outrun_pcm.rom (384 KiB) is auto-loaded here, one byte per 16-bit word,
+-- so it occupies 384k words = 96 windows (x"0200" .. x"025F").
+-- jtoutrun_m2m.v reads it at word address C_HMAP_PCM * 4096 = 0x200000 (parameter BASE of or_pcm_hr).
+constant C_HMAP_PCM           : std_logic_vector(15 downto 0) := x"0200";
+-- Stage 3: sprites will follow at x"0260" or above
 
 ----------------------------------------------------------------------------------------------------------
 -- Virtual Drive Management System: not used
@@ -162,7 +167,7 @@ constant C_DEV_OR_SND         : std_logic_vector(15 downto 0) := x"0104";  -- ou
 constant C_DEV_OR_TILES       : std_logic_vector(15 downto 0) := x"0105";  -- outrun_tiles.rom   256 KiB
 constant C_DEV_OR_ROAD0       : std_logic_vector(15 downto 0) := x"0106";  -- outrun_road0.rom    32 KiB
 constant C_DEV_OR_ROAD1       : std_logic_vector(15 downto 0) := x"0107";  -- outrun_road1.rom    32 KiB
--- Reserved for stage 2/3: PCM (x"0108") and sprites (x"0109")
+-- outrun_pcm.rom (384 KiB) goes to HyperRAM, see C_HMAP_PCM. Reserved for stage 3: sprites (x"0109")
 
 constant C_OR_MAIN_NAME       : string := "/arcade/outrun/outrun_main.rom"  & ENDSTR;
 constant C_OR_SUB_NAME        : string := "/arcade/outrun/outrun_sub.rom"   & ENDSTR;
@@ -170,6 +175,7 @@ constant C_OR_SND_NAME        : string := "/arcade/outrun/outrun_snd.rom"   & EN
 constant C_OR_TILES_NAME      : string := "/arcade/outrun/outrun_tiles.rom" & ENDSTR;
 constant C_OR_ROAD0_NAME      : string := "/arcade/outrun/outrun_road0.rom" & ENDSTR;
 constant C_OR_ROAD1_NAME      : string := "/arcade/outrun/outrun_road1.rom" & ENDSTR;
+constant C_OR_PCM_NAME        : string := "/arcade/outrun/outrun_pcm.rom"   & ENDSTR;
 
 -- Start offsets of each file name within C_CRTROMS_AUTO_NAMES
 constant C_OR_MAIN_START      : natural := 0;
@@ -178,14 +184,16 @@ constant C_OR_SND_START       : natural := C_OR_SUB_START   + C_OR_SUB_NAME'leng
 constant C_OR_TILES_START     : natural := C_OR_SND_START   + C_OR_SND_NAME'length;
 constant C_OR_ROAD0_START     : natural := C_OR_TILES_START + C_OR_TILES_NAME'length;
 constant C_OR_ROAD1_START     : natural := C_OR_ROAD0_START + C_OR_ROAD0_NAME'length;
+constant C_OR_PCM_START       : natural := C_OR_ROAD1_START + C_OR_ROAD1_NAME'length;
 
-constant C_CRTROMS_AUTO_NUM   : natural := 6;
+constant C_CRTROMS_AUTO_NUM   : natural := 7;
 constant C_CRTROMS_AUTO_NAMES : string  := C_OR_MAIN_NAME  &
                                            C_OR_SUB_NAME   &
                                            C_OR_SND_NAME   &
                                            C_OR_TILES_NAME &
                                            C_OR_ROAD0_NAME &
                                            C_OR_ROAD1_NAME &
+                                           C_OR_PCM_NAME   &
                                            ENDSTR;
 
 constant C_CRTROMS_AUTO : crtrom_buf_array := (
@@ -195,6 +203,7 @@ constant C_CRTROMS_AUTO : crtrom_buf_array := (
    C_CRTROMTYPE_DEVICE, C_DEV_OR_TILES, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_TILES_START, 16)),
    C_CRTROMTYPE_DEVICE, C_DEV_OR_ROAD0, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_ROAD0_START, 16)),
    C_CRTROMTYPE_DEVICE, C_DEV_OR_ROAD1, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_ROAD1_START, 16)),
+   C_CRTROMTYPE_HYPERRAM, C_HMAP_PCM,   C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_PCM_START,   16)),
    x"EEEE");                                                                           -- Always finish the array using x"EEEE"
 
 ----------------------------------------------------------------------------------------------------------

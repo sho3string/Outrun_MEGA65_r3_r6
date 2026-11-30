@@ -20,3 +20,10 @@ create_generated_clock -name main_clk      [get_pins CORE/clk_gen/i_clk_main/CLK
 set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/req_reg}]   -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/req_s_reg[0]}]
 set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_reg}]   -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_s_reg[0]}]
 set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/hold_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/prog_*_reg*}]
+
+## Out Run: PCM sample cache <-> HyperRAM clock domain (jtoutrun_m2m.v, module or_pcm_hr).
+## req/ack toggles are double synchronised; line and hr_buf are stable while they are read.
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/req_reg}]       -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/req_s_reg[0]}]
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/ack_reg}]       -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/ack_s_reg[0]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/line_reg[*]}]   -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/hr_address_reg[*]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/hr_buf_reg[*]}] -to [get_clocks main_clk]

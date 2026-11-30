@@ -237,12 +237,10 @@ signal or_rom_qnice_wait      : std_logic;
 
 begin
 
+   -- HyperRAM: the core only reads (Sega PCM samples, see jtoutrun_m2m.v)
    hr_core_write_o      <= '0';
-   hr_core_read_o       <= '0';
-   hr_core_address_o    <= (others => '0');
    hr_core_writedata_o  <= (others => '0');
-   hr_core_byteenable_o <= (others => '0');
-   hr_core_burstcount_o <= (others => '0');
+   hr_core_byteenable_o <= "11";
 
    -- Tristate all expansion port drivers that we can directly control
    cart_ctrl_oe_o       <= '0';
@@ -341,6 +339,16 @@ begin
          dn_dev_i             => qnice_dev_id_i,
          dn_wr_i              => or_rom_qnice_we,
          dn_wait_o            => or_rom_qnice_wait,
+
+         -- HyperRAM (PCM samples)
+         hr_clk_i             => hr_clk_i,
+         hr_rst_i             => hr_rst_i,
+         hr_read_o            => hr_core_read_o,
+         hr_address_o         => hr_core_address_o,
+         hr_burstcount_o      => hr_core_burstcount_o,
+         hr_readdata_i        => hr_core_readdata_i,
+         hr_readdatavalid_i   => hr_core_readdatavalid_i,
+         hr_waitrequest_i     => hr_core_waitrequest_i,
 
          -- Video output
          video_ce_o           => video_ce_o,

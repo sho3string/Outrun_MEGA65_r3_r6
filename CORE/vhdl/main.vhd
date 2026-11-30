@@ -42,6 +42,16 @@ entity main is
       dn_wr_i                 : in  std_logic;
       dn_wait_o               : out std_logic;
 
+      -- HyperRAM (hr_clk domain): Sega PCM samples, read only
+      hr_clk_i                : in  std_logic;
+      hr_rst_i                : in  std_logic;
+      hr_read_o               : out std_logic;
+      hr_address_o            : out std_logic_vector(31 downto 0);
+      hr_burstcount_o         : out std_logic_vector(7 downto 0);
+      hr_readdata_i           : in  std_logic_vector(15 downto 0);
+      hr_readdatavalid_i      : in  std_logic;
+      hr_waitrequest_i        : in  std_logic;
+
       -- Video output
       video_ce_o              : out std_logic;
       video_ce_ovl_o          : out std_logic;
@@ -104,6 +114,14 @@ architecture synthesis of main is
          dipsw                : in  std_logic_vector(31 downto 0);
          gfx_en               : in  std_logic_vector(3 downto 0);
          pcm_en               : in  std_logic;
+         hr_clk               : in  std_logic;
+         hr_rst               : in  std_logic;
+         hr_read              : out std_logic;
+         hr_address           : out std_logic_vector(31 downto 0);
+         hr_burstcount        : out std_logic_vector(7 downto 0);
+         hr_readdata          : in  std_logic_vector(15 downto 0);
+         hr_readdatavalid     : in  std_logic;
+         hr_waitrequest       : in  std_logic;
          pxl_cen              : out std_logic;
          pxl2_cen             : out std_logic;
          red                  : out std_logic_vector(4 downto 0);
@@ -306,7 +324,16 @@ begin
          joyana_l1            => joyana_l1,
          dipsw                => dipsw,
          gfx_en               => "1111",
-         pcm_en               => '0',                     -- stage 2: PCM samples from HyperRAM
+         pcm_en               => '1',                     -- PCM samples come from HyperRAM
+
+         hr_clk               => hr_clk_i,
+         hr_rst               => hr_rst_i,
+         hr_read              => hr_read_o,
+         hr_address           => hr_address_o,
+         hr_burstcount        => hr_burstcount_o,
+         hr_readdata          => hr_readdata_i,
+         hr_readdatavalid     => hr_readdatavalid_i,
+         hr_waitrequest       => hr_waitrequest_i,
 
          pxl_cen              => pxl_cen,
          pxl2_cen             => pxl2_cen,
