@@ -1,9 +1,15 @@
 ----------------------------------------------------------------------------------
 -- MiSTer2MEGA65 Framework
 --
--- Wrapper for the MiSTer core that runs exclusively in the core's clock domanin
+-- Wrapper for the Out Run core (jtoutrun by jotego)
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- Everything that is MEGA65 specific lives here: controls, DIP switches from
+-- the On-Screen-Menu, video/audio formatting and the ROM download bus.
+-- The game itself, its BRAM memories and the clock enables are in
+-- CORE/verilog/jtoutrun_m2m.v.
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022
+-- Licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -12,10 +18,11 @@ use ieee.numeric_std.all;
 
 library work;
 use work.video_modes_pkg.all;
+use work.globals.all;
 
 entity main is
    generic (
-      G_VDNUM                 : natural                     -- amount of virtual drives
+      G_VDNUM                 : natural
    );
    port (
       clk_main_i              : in  std_logic;
@@ -23,9 +30,17 @@ entity main is
       reset_hard_i            : in  std_logic;
       pause_i                 : in  std_logic;
 
-      -- MiSTer core main clock speed:
-      -- Make sure you pass very exact numbers here, because they are used for avoiding clock drift at derived clocks
       clk_main_speed_i        : in  natural;
+
+      osm_control_i           : in  std_logic_vector(255 downto 0);
+
+      -- QNICE ROM download bus (QNICE clock domain). One device per ROM file.
+      dn_clk_i                : in  std_logic;
+      dn_addr_i               : in  std_logic_vector(19 downto 0);
+      dn_dev_i                : in  std_logic_vector(15 downto 0);
+      dn_data_i               : in  std_logic_vector(7 downto 0);
+      dn_wr_i                 : in  std_logic;
+      dn_wait_o               : out std_logic;
 
       -- Video output
       video_ce_o              : out std_logic;
@@ -43,10 +58,10 @@ entity main is
       audio_right_o           : out signed(15 downto 0);
 
       -- M2M Keyboard interface
-      kb_key_num_i            : in  integer range 0 to 79;    -- cycles through all MEGA65 keys
-      kb_key_pressed_n_i      : in  std_logic;                -- low active: debounced feedback: is kb_key_num_i pressed right now?
+      kb_key_num_i            : in  integer range 0 to 79;
+      kb_key_pressed_n_i      : in  std_logic;
 
-      -- MEGA65 joysticks and paddles/mouse/potentiometers
+      -- MEGA65 joysticks and paddles
       joy_1_up_n_i            : in  std_logic;
       joy_1_down_n_i          : in  std_logic;
       joy_1_left_n_i          : in  std_logic;
@@ -68,75 +83,263 @@ end entity main;
 
 architecture synthesis of main is
 
--- @TODO: Remove these demo core signals
-signal keyboard_n          : std_logic_vector(79 downto 0);
+   -- Verilog top level of the game (CORE/verilog/jtoutrun_m2m.v)
+   component jtoutrun_m2m is
+      port (
+         clk                  : in  std_logic;
+         rst                  : in  std_logic;
+         dn_clk               : in  std_logic;
+         dn_we                : in  std_logic;
+         dn_idx               : in  std_logic_vector(2 downto 0);
+         dn_addr              : in  std_logic_vector(19 downto 0);
+         dn_data              : in  std_logic_vector(7 downto 0);
+         dn_wait              : out std_logic;
+         cab_1p               : in  std_logic_vector(1 downto 0);
+         coin                 : in  std_logic_vector(1 downto 0);
+         service              : in  std_logic;
+         dip_test             : in  std_logic;
+         dip_pause            : in  std_logic;
+         joystick1            : in  std_logic_vector(7 downto 0);
+         joyana_l1            : in  std_logic_vector(15 downto 0);
+         dipsw                : in  std_logic_vector(31 downto 0);
+         gfx_en               : in  std_logic_vector(3 downto 0);
+         pcm_en               : in  std_logic;
+         pxl_cen              : out std_logic;
+         pxl2_cen             : out std_logic;
+         red                  : out std_logic_vector(4 downto 0);
+         green                : out std_logic_vector(4 downto 0);
+         blue                 : out std_logic_vector(4 downto 0);
+         LHBL                 : out std_logic;
+         LVBL                 : out std_logic;
+         HS                   : out std_logic;
+         VS                   : out std_logic;
+         snd_l                : out std_logic_vector(15 downto 0);
+         snd_r                : out std_logic_vector(15 downto 0)
+      );
+   end component;
+
+   -- Keyboard
+   signal keyboard_n          : std_logic_vector(79 downto 0);
+
+   -- Same M2M keyboard indices as the Oscar / Double Dragon ports
+   constant m65_1             : integer := 56;  -- Start 1
+   constant m65_2             : integer := 59;  -- Start 2
+   constant m65_5             : integer := 16;  -- Coin 1
+   constant m65_6             : integer := 19;  -- Coin 2
+   constant m65_9             : integer := 32;  -- Service
+   constant m65_up_crsr       : integer := 73;
+   constant m65_vert_crsr     : integer := 7;   -- cursor down
+   constant m65_left_crsr     : integer := 74;
+   constant m65_horz_crsr     : integer := 2;   -- cursor right
+   constant m65_z             : integer := 12;  -- Accelerate
+   constant m65_x             : integer := 23;  -- Brake
+   constant m65_c             : integer := 20;  -- Gear
+   constant m65_capslock      : integer := 72;  -- Pause
+
+   signal reset               : std_logic;
+
+   -- Controls
+   signal steer_paddle        : std_logic;
+   signal potx_btn_n          : std_logic;
+   signal poty_btn_n          : std_logic;
+   signal joystick1           : std_logic_vector(7 downto 0);
+   signal joyana_l1           : std_logic_vector(15 downto 0);
+   signal cab_1p              : std_logic_vector(1 downto 0);
+   signal coin                : std_logic_vector(1 downto 0);
+   signal dip_pause           : std_logic;
+
+   -- DIP switches
+   signal coin_a              : std_logic_vector(3 downto 0);
+   signal coin_b              : std_logic_vector(3 downto 0);
+   signal dsw_a               : std_logic_vector(7 downto 0);
+   signal dsw_b               : std_logic_vector(7 downto 0);
+   signal cabinet             : std_logic_vector(1 downto 0);
+   signal difficulty          : std_logic_vector(1 downto 0);
+   signal time_adj            : std_logic_vector(1 downto 0);
+   signal dipsw               : std_logic_vector(31 downto 0);
+
+   -- Download
+   signal dn_idx              : std_logic_vector(2 downto 0);
+   signal dn_we               : std_logic;
+
+   -- Video
+   signal pxl_cen             : std_logic;
+   signal pxl2_cen            : std_logic;
+   signal red5                : std_logic_vector(4 downto 0);
+   signal green5              : std_logic_vector(4 downto 0);
+   signal blue5               : std_logic_vector(4 downto 0);
+   signal lhbl                : std_logic;
+   signal lvbl                : std_logic;
+   signal hs                  : std_logic;
+   signal vs                  : std_logic;
+
+   -- Audio
+   signal snd_l               : std_logic_vector(15 downto 0);
+   signal snd_r               : std_logic_vector(15 downto 0);
 
 begin
 
-   -- @TODO: Add the actual MiSTer core here
-   -- The demo core's purpose is to show a test image and to make sure, that the MiSTer2MEGA65 framework
-   -- can be synthesized and run stand-alone without an actual MiSTer core being there, yet
-   i_democore : entity work.democore
-      port map (
-         clk_main_i           => clk_main_i,
+   reset <= reset_soft_i or reset_hard_i;
 
-         reset_i              => reset_soft_i or reset_hard_i,       -- long and short press of reset button mean the same
-         pause_i              => pause_i,
+   ----------------------------------------------------------------------------------
+   -- Keyboard
+   ----------------------------------------------------------------------------------
 
-         ball_col_rgb_i       => x"EE4020",                          -- ball color (RGB): orange
-         paddle_speed_i       => x"1",                               -- paddle speed is about 50 pixels / sec (due to 50 Hz)
-
-         keyboard_n_i         => keyboard_n,                         -- move the paddle with the cursor left/right keys...
-         joy_up_n_i           => joy_1_up_n_i,                       -- ... or move the paddle with a joystick in port #1
-         joy_down_n_i         => joy_1_down_n_i,
-         joy_left_n_i         => joy_1_left_n_i,
-         joy_right_n_i        => joy_1_right_n_i,
-         joy_fire_n_i         => joy_1_fire_n_i,
-
-         vga_ce_o             => video_ce_o,
-         vga_red_o            => video_red_o,
-         vga_green_o          => video_green_o,
-         vga_blue_o           => video_blue_o,
-         vga_vs_o             => video_vs_o,
-         vga_hs_o             => video_hs_o,
-         vga_hblank_o         => video_hblank_o,
-         vga_vblank_o         => video_vblank_o,
-
-         audio_left_o         => audio_left_o,
-         audio_right_o        => audio_right_o
-      ); -- i_democore
-
-   -- On video_ce_o and video_ce_ovl_o: You have an important @TODO when porting a core:
-   -- video_ce_o: You need to make sure that video_ce_o divides clk_main_i such that it transforms clk_main_i
-   --             into the pixelclock of the core (means: the core's native output resolution pre-scandoubler)
-   -- video_ce_ovl_o: Clock enable for the OSM overlay and for sampling the core's (retro) output in a way that
-   --             it is displayed correctly on a "modern" analog input device: Make sure that video_ce_ovl_o
-   --             transforms clk_main_o into the post-scandoubler pixelclock that is valid for the target
-   --             resolution specified by VGA_DX/VGA_DY (globals.vhd)
-   -- video_retro15kHz_o: '1', if the output from the core (post-scandoubler) in the retro 15 kHz analog RGB mode.
-   --             Hint: Scandoubler off does not automatically mean retro 15 kHz on.
-   video_ce_ovl_o <= video_ce_o;
-
-   -- @TODO: Keyboard mapping and keyboard behavior
-   -- Each core is treating the keyboard in a different way: Some need low-active "matrices", some
-   -- might need small high-active keyboard memories, etc. This is why the MiSTer2MEGA65 framework
-   -- lets you define literally everything and only provides a minimal abstraction layer to the keyboard.
-   -- You need to adjust keyboard.vhd to your needs
    i_keyboard : entity work.keyboard
       port map (
          clk_main_i           => clk_main_i,
-
-         -- Interface to the MEGA65 keyboard
          key_num_i            => kb_key_num_i,
          key_pressed_n_i      => kb_key_pressed_n_i,
-
-         -- @TODO: Create the kind of keyboard output that your core needs
-         -- "example_n_o" is a low active register and used by the demo core:
-         --    bit 0: Space
-         --    bit 1: Return
-         --    bit 2: Run/Stop
          example_n_o          => keyboard_n
-      ); -- i_keyboard
+      );
+
+   ----------------------------------------------------------------------------------
+   -- Controls (all active low, jtframe bit order)
+   --   joystick1: 0 right, 1 left, 2 down, 3 up, 4 gas, 5 brake, 6 gear, 7 nitro
+   --
+   -- Steering "Joystick": port 1 steers digitally (full lock, as on MiSTer),
+   --   Fire = gas, POT X button = brake, POT Y button = gear.
+   -- Steering "Paddle (port 2)": the paddle's POT X steers, its two buttons
+   --   (joystick 2 left/right lines) are gas and brake. Port 1 still works.
+   -- Keyboard always works: cursors, Z gas, X brake, C gear.
+   ----------------------------------------------------------------------------------
+
+   steer_paddle <= osm_control_i(C_MENU_STEER_PADDLE);
+
+   -- POT lines used as buttons (same scheme as the Oscar port)
+   potx_btn_n <= '0' when steer_paddle = '0' and pot1_x_i(7) = osm_control_i(C_MENU_POTPOL_HIGH) else '1';
+   poty_btn_n <= '0' when steer_paddle = '0' and pot1_y_i(7) = osm_control_i(C_MENU_POTPOL_HIGH) else '1';
+
+   joystick1(0) <= joy_1_right_n_i and keyboard_n(m65_horz_crsr);
+   joystick1(1) <= joy_1_left_n_i  and keyboard_n(m65_left_crsr);
+   joystick1(2) <= joy_1_down_n_i  and keyboard_n(m65_vert_crsr);
+   joystick1(3) <= joy_1_up_n_i    and keyboard_n(m65_up_crsr);
+   joystick1(4) <= joy_1_fire_n_i  and keyboard_n(m65_z) and (joy_2_left_n_i  or not steer_paddle);
+   joystick1(5) <= potx_btn_n      and keyboard_n(m65_x) and (joy_2_right_n_i or not steer_paddle);
+   joystick1(6) <= poty_btn_n      and keyboard_n(m65_c);
+   joystick1(7) <= '1';                                  -- Nitro (Turbo Out Run only)
+
+   -- Analog wheel: the core reads joyana_l1[7:0] xor 0x80, so centre = 0.
+   -- Digital left/right override it with full lock.
+   joyana_l1 <= x"00" & (pot2_x_i xor x"80") when steer_paddle = '1' else (others => '0');
+
+   cab_1p(0) <= keyboard_n(m65_1);
+   cab_1p(1) <= keyboard_n(m65_2);
+   coin(0)   <= keyboard_n(m65_5);
+   coin(1)   <= keyboard_n(m65_6);
+
+   -- Pause: M2M pause (e.g. while the OSD is open, see OPTM_PAUSE) or Caps Lock
+   dip_pause <= (not pause_i) and keyboard_n(m65_capslock);
+
+   ----------------------------------------------------------------------------------
+   -- DIP switches (MAME / MRA bit layout, defaults as in the MRA: ff,f9,ff)
+   ----------------------------------------------------------------------------------
+
+   coin_a <= x"E" when osm_control_i(C_MENU_COIN_1C2C) = '1' else
+             x"D" when osm_control_i(C_MENU_COIN_1C3C) = '1' else
+             x"9" when osm_control_i(C_MENU_COIN_2C1C) = '1' else
+             x"8" when osm_control_i(C_MENU_COIN_3C1C) = '1' else
+             x"0" when osm_control_i(C_MENU_COIN_FREE) = '1' else
+             x"F";
+   -- Free play needs both coin slots set to 0
+   coin_b <= x"0" when osm_control_i(C_MENU_COIN_FREE) = '1' else x"F";
+
+   cabinet    <= "10" when osm_control_i(C_MENU_CAB_COCKPIT) = '1' else
+                 "11" when osm_control_i(C_MENU_CAB_MOVING)  = '1' else
+                 "01";                                             -- Mini Up
+
+   -- Encoding for both: 0 Hardest, 1 Hard, 2 Easy, 3 Normal
+   difficulty <= "10" when osm_control_i(C_MENU_DIFF_EASY)    = '1' else
+                 "01" when osm_control_i(C_MENU_DIFF_HARD)    = '1' else
+                 "00" when osm_control_i(C_MENU_DIFF_HARDEST) = '1' else
+                 "11";
+   time_adj   <= "10" when osm_control_i(C_MENU_TIME_EASY)    = '1' else
+                 "01" when osm_control_i(C_MENU_TIME_HARD)    = '1' else
+                 "00" when osm_control_i(C_MENU_TIME_HARDEST) = '1' else
+                 "11";
+
+   dsw_a <= coin_b & coin_a;
+   dsw_b <= difficulty & time_adj & '1' & (not osm_control_i(C_MENU_DEMO_SOUNDS)) & cabinet;
+
+   -- bit 16: gear button 0 = toggle, 1 = hold for low
+   -- bit 17: gear indicator 0 = on, 1 = off
+   dipsw <= "11111111111111" &
+            (not osm_control_i(C_MENU_GEAR_SHOW)) &
+            (not osm_control_i(C_MENU_GEAR_TOGGLE)) &
+            dsw_b & dsw_a;
+
+   ----------------------------------------------------------------------------------
+   -- ROM download: map the QNICE device to a ROM index for jtoutrun_m2m
+   ----------------------------------------------------------------------------------
+
+   dn_idx <= "000" when dn_dev_i = C_DEV_OR_MAIN  else
+             "001" when dn_dev_i = C_DEV_OR_SUB   else
+             "010" when dn_dev_i = C_DEV_OR_SND   else
+             "011" when dn_dev_i = C_DEV_OR_TILES else
+             "100" when dn_dev_i = C_DEV_OR_ROAD0 else
+             "101" when dn_dev_i = C_DEV_OR_ROAD1 else
+             "111";
+   dn_we  <= dn_wr_i when dn_idx /= "111" else '0';
+
+   ----------------------------------------------------------------------------------
+   -- The game
+   ----------------------------------------------------------------------------------
+
+   i_outrun : jtoutrun_m2m
+      port map (
+         clk                  => clk_main_i,
+         rst                  => reset,
+
+         dn_clk               => dn_clk_i,
+         dn_we                => dn_we,
+         dn_idx               => dn_idx,
+         dn_addr              => dn_addr_i,
+         dn_data              => dn_data_i,
+         dn_wait              => dn_wait_o,
+
+         cab_1p               => cab_1p,
+         coin                 => coin,
+         service              => keyboard_n(m65_9),
+         dip_test             => '1',
+         dip_pause            => dip_pause,
+         joystick1            => joystick1,
+         joyana_l1            => joyana_l1,
+         dipsw                => dipsw,
+         gfx_en               => "1111",
+         pcm_en               => '0',                     -- stage 2: PCM samples from HyperRAM
+
+         pxl_cen              => pxl_cen,
+         pxl2_cen             => pxl2_cen,
+         red                  => red5,
+         green                => green5,
+         blue                 => blue5,
+         LHBL                 => lhbl,
+         LVBL                 => lvbl,
+         HS                   => hs,
+         VS                   => vs,
+
+         snd_l                => snd_l,
+         snd_r                => snd_r
+      );
+
+   audio_left_o  <= signed(snd_l);
+   audio_right_o <= signed(snd_r);
+
+   ----------------------------------------------------------------------------------
+   -- Video output to MiSTer2MEGA65: 320x224, 5 bits per colour expanded to 8
+   ----------------------------------------------------------------------------------
+
+   video_ce_o      <= pxl_cen;
+   video_ce_ovl_o  <= pxl2_cen;                         -- OSM is VGA_DX = 2 x 320
+
+   video_red_o     <= red5   & red5(4 downto 2);
+   video_green_o   <= green5 & green5(4 downto 2);
+   video_blue_o    <= blue5  & blue5(4 downto 2);
+
+   video_hs_o      <= hs;
+   video_vs_o      <= vs;
+
+   video_hblank_o  <= not lhbl;
+   video_vblank_o  <= not lvbl;
 
 end architecture synthesis;
-

@@ -76,93 +76,51 @@ type WHS_RECORD_ARRAY_TYPE is array (0 to WHS_RECORDS - 1) of WHS_RECORD_TYPE;
 
 constant SCR_WELCOME : string :=
 
-   "Name of the Demo Core Version 1.0\n" &
-   "MiSTer port done by Demo Author in 2022\n\n" &
+   "Out Run (Rev B) for MEGA65\n" &
+   "Based on JTOUTRUN by jotego\n\n" &
 
    -- We are not insisting. But it would be nice if you gave us credit for MiSTer2MEGA65 by leaving these lines in
-   "Powered by MiSTer2MEGA65 Version [WIP],\n" &
-   "done by sy2002 and MJoergen in 2022\n" &
+   "Powered by MiSTer2MEGA65\n" &
+   "By sy2002 and MJoergen\n" &
 
-   "\n\nEdit config.vhd to modify welcome screen.\n\n" &
-   "You can for example show the keyboard map.\n" &
-   "Look at this example for the Demo core:\n\n\n" &
-
-   "    Key                Demo core\n" &
+   "\n" &
+   "    Key / Joystick     Out Run\n" &
    "    " & CHR_LINE_10 & CHR_LINE_10 & CHR_LINE_10 & CHR_LINE_1 & CHR_LINE_1 & "\n" &
-   "    Left Cursor        Paddle left\n" &
-   "    Right Cursor       Paddle right\n" &
-   "    Space              Start game\n" &
-   "    Help               Options menu\n\n\n" &
+   "    Left / Right       Steer\n" &
+   "    Z  / Fire          Accelerate\n" &
+   "    X  / POT X button  Brake\n" &
+   "    C  / POT Y button  Gear (low/high)\n" &
+   "    5                  Insert coin\n" &
+   "    1                  Start\n" &
+   "    9                  Service\n" &
+   "    Caps Lock          Pause\n" &
+   "    Help               Options menu\n\n" &
 
-   "\n\n    Press Space to continue.\n\n\n";
+   "    ROMs go into /arcade/outrun\n" &
+   "\n    Press Space to continue.\n";
 
 constant HELP_1 : string :=
 
-   "\n Demo Core for MEGA65 Version 1\n\n" &
+   "\n Out Run (Rev B) for MEGA65\n\n" &
 
-   " MiSTer port 2022 by YOU\n" &
-   " Powered by MiSTer2MEGA65\n\n\n" &
+   " Based on JTOUTRUN by Jose Tejada\n" &
+   " Powered by MiSTer2MEGA65\n\n" &
 
-   " Lorem ipsum dolor sit amet, consetetur\n" &
-   " sadipscing elitr, sed diam nonumy eirmod\n" &
-   " Mpor invidunt ut labore et dolore magna\n" &
-   " aliquyam erat, sed diam voluptua. At vero\n" &
-   " eos et accusam et justo duo.\n\n" &
+   " Steering: Joystick steers digitally\n" &
+   " (full lock). Paddle (port 2) steers\n" &
+   " with the paddle's POT X.\n\n" &
 
-   " Dolores et ea rebum. Stet clita kasd gube\n" &
-   " gren, no sea takimata sanctus est Lorem ip\n" &
-   " Sed diam nonumy eirmod tempor invidunt ut\n" &
-   " labore et dolore magna aliquyam era\n\n" &
+   " Gear: hold C (or POT Y button) for\n" &
+   " low gear, or enable 'Gear: toggle' to\n" &
+   " switch gears with each press.\n\n" &
 
-   " Cursor right to learn more.       (1 of 3)\n" &
-   " Press Space to close the help screen.";
-
-constant HELP_2 : string :=
-
-   "\n Demo Core for MEGA65 Version 1\n\n" &
-
-   " XYZ ABCDEFGH:\n\n" &
-
-   " 1. ABCD EFGH\n" &
-   " 2. IJK LM NOPQ RSTUVWXYZ\n" &
-   " 3. 10 20 30 40 50\n\n" &
-
-   " a) Dolores et ea rebum\n" &
-   " b) Takimata sanctus est\n" &
-   " c) Tempor Invidunt ut\n" &
-   " d) Sed Diam Nonumy eirmod te\n" &
-   " e) Awesome\n\n" &
-
-   " Ut wisi enim ad minim veniam, quis nostru\n" &
-   " exerci tation ullamcorper suscipit lobor\n" &
-   " tis nisl ut aliquip ex ea commodo.\n\n" &
-
-   " Crsr left: Prev  Crsr right: Next (2 of 3)\n" &
-   " Press Space to close the help screen.";
-
-constant HELP_3 : string :=
-
-   "\n Help Screens\n\n" &
-
-   " You can have 255 screens per help topic.\n\n" &
-
-   " 15 topics overall.\n" &
-   " 1 menu item per topic.\n\n\n\n" &
-
-   " Cursor left to go back.           (3 of 3)\n" &
    " Press Space to close the help screen.";
 
 -- Concatenate all your Welcome and Help screens into one large string, so that during synthesis one large string ROM can be build.
-constant WHS_DATA : string := SCR_WELCOME & HELP_1 & HELP_2 & HELP_3;
+constant WHS_DATA : string := SCR_WELCOME & HELP_1;
 
--- The WHS array needs the start address of each page. As a best practice: Just define some constants, that you can name for example
--- just like you named the string constants and then add _START. Use the 'length attribute of VHDL to add up all previous strings
--- so that the Synthesis tool can calculate the start addresses: Your first string starts at zero, your next one at the address which
--- is equal to the length of the first one, your next one at the address which is equal to the sum of the previous ones, and so on.
 constant SCR_WELCOME_START : natural := 0;
 constant HELP_1_START      : natural := SCR_WELCOME'length;
-constant HELP_2_START      : natural := HELP_1_START + HELP_1'length;
-constant HELP_3_START      : natural := HELP_2_START + HELP_2'length;
 
 -- Fill the WHS array with page start addresses and the length of each page.
 -- Make sure that array element 0 is always your Welcome page. If you don't use a welcome page, fill everything with zeros.
@@ -172,10 +130,10 @@ constant WHS : WHS_RECORD_ARRAY_TYPE := (
     page_start    => (SCR_WELCOME_START,  0, 0),
     page_length   => (SCR_WELCOME'length, 0, 0)),
 
-   --- Help pages
-   (page_count    => 3,
-    page_start    => (HELP_1_START,  HELP_2_START,  HELP_3_START),
-    page_length   => (HELP_1'length, HELP_2'length, HELP_3'length))
+   --- Help page (not linked from the menu yet)
+   (page_count    => 1,
+    page_start    => (HELP_1_START,  0, 0),
+    page_length   => (HELP_1'length, 0, 0))
 );
 
 --------------------------------------------------------------------------------------------------------------------
@@ -188,8 +146,8 @@ constant SEL_CFG_FILE      : std_logic_vector(15 downto 0) := x"0101";
 
 -- START YOUR CONFIGURATION BELOW THIS LINE
 
-constant DIR_START         : string := "/m2m";
-constant CFG_FILE          : string := "/m2m/m2mcfg";
+constant DIR_START         : string := "/arcade/outrun";
+constant CFG_FILE          : string := "/arcade/outrun/orcfg";
 
 --------------------------------------------------------------------------------------------------------------------
 -- General configuration settings: Reset, Pause, OSD behavior, Ascal, etc. (Selector 0x0110)
@@ -268,7 +226,7 @@ constant SEL_CORENAME      : std_logic_vector(15 downto 0) := x"0200";
 
 -- Currently this is only used in the debug console. Use the welcome screen and the
 -- help system to display the name and version of your core to the end user
-constant CORENAME          : string := "M2M DEMO CORE V1.0";
+constant CORENAME          : string := "Out Run (jtoutrun) V0.1";
 
 --------------------------------------------------------------------------------------------------------------------
 -- "Help" menu / Options menu  (Selectors 0x0300 .. 0x0312): DO NOT TOUCH
@@ -326,118 +284,203 @@ constant OPTM_S_SAVING     : string := "<Saving>";          -- the internal writ
 
 -- Size of menu and menu items
 -- CAUTION: 1. End each line (also the last one) with a \n and make sure empty lines / separator lines are only consisting of a "\n"
---             Do use a lower case \n. If you forget one of them or if you use upper case, you will run into undefined behavior.
---          2. Start each line that contains an actual menu item (multi- or single-select) with a Space character,
---             otherwise you will experience visual glitches.
-constant OPTM_SIZE         : natural := 35;  -- amount of items including empty lines:
-                                             -- needs to be equal to the number of lines in OPTM_ITEMS and amount of items in OPTM_GROUPS
-                                             -- IMPORTANT: If SAVE_SETTINGS is true and OPTM_SIZE changes: Make sure to re-generate and
-                                             -- and re-distribute the config file. You can make a new one using M2M/tools/make_config.sh
+--          2. Start each line that contains an actual menu item (multi- or single-select) with a Space character.
+-- This section is generated by gen_config.py, which also checks the line numbers against the C_MENU_* constants in globals.vhd
+constant OPTM_SIZE         : natural := 82;
 
--- Net size of the Options menu on the screen in characters (excluding the frame, which is hardcoded to two characters)
--- Without submenus: Use OPTM_SIZE as height, otherwise count how large the actually visible main menu is.
-constant OPTM_DX           : natural := 23;
-constant OPTM_DY           : natural := 24;
+-- Net size of the Options menu on the screen in characters
+constant OPTM_DX           : natural := 27;
+constant OPTM_DY           : natural := 17;
 
 constant OPTM_ITEMS        : string :=
+           " Out Run\n"                    &  --  0
+           "\n"                            &  --  1
+           " HDMI: CRT emulation\n"        &  --  2
+           " HDMI: %s\n"                   &  --  3
+           " HDMI Settings\n"              &  --  4
+           "\n"                            &  --  5
+           " 720p 50 Hz 16:9\n"            &  --  6
+           " 720p 60 Hz 16:9\n"            &  --  7
+           " 576p 50 Hz 4:3\n"             &  --  8
+           " 576p 50 Hz 5:4\n"             &  --  9
+           " 640x480 60 Hz\n"              &  -- 10
+           " 720x480 59.94 Hz\n"           &  -- 11
+           " 800x600 60 Hz\n"              &  -- 12
+           "\n"                            &  -- 13
+           " Back to main menu\n"          &  -- 14
+           " VGA: %s\n"                    &  -- 15
+           " VGA Display Mode\n"           &  -- 16
+           "\n"                            &  -- 17
+           " Standard\n"                   &  -- 18
+           "\n"                            &  -- 19
+           " Retro 15 kHz mode\n"          &  -- 20
+           "\n"                            &  -- 21
+           " 15 kHz with HS/VS\n"          &  -- 22
+           " 15 kHz with CSYNC\n"          &  -- 23
+           "\n"                            &  -- 24
+           " Back to main menu\n"          &  -- 25
+           " Audio improvements\n"         &  -- 26
+           "\n"                            &  -- 27
+           " Steering: %s\n"               &  -- 28
+           " Steering\n"                   &  -- 29
+           "\n"                            &  -- 30
+           " Joystick\n"                   &  -- 31
+           " Paddle (port 2)\n"            &  -- 32
+           "\n"                            &  -- 33
+           " POT button polarity\n"        &  -- 34
+           "\n"                            &  -- 35
+           " High active\n"                &  -- 36
+           " Low active\n"                 &  -- 37
+           "\n"                            &  -- 38
+           " Back to main menu\n"          &  -- 39
+           " Coin A: %s\n"                 &  -- 40
+           " Coin A\n"                     &  -- 41
+           "\n"                            &  -- 42
+           " 1 Coin 1 Credit\n"            &  -- 43
+           " 1 Coin 2 Credits\n"           &  -- 44
+           " 1 Coin 3 Credits\n"           &  -- 45
+           " 2 Coins 1 Credit\n"           &  -- 46
+           " 3 Coins 1 Credit\n"           &  -- 47
+           " Free Play\n"                  &  -- 48
+           "\n"                            &  -- 49
+           " Back to main menu\n"          &  -- 50
+           " Cabinet: %s\n"                &  -- 51
+           " Cabinet\n"                    &  -- 52
+           "\n"                            &  -- 53
+           " Mini Up\n"                    &  -- 54
+           " Up Cockpit\n"                 &  -- 55
+           " Moving\n"                     &  -- 56
+           "\n"                            &  -- 57
+           " Back to main menu\n"          &  -- 58
+           " Difficulty: %s\n"             &  -- 59
+           " Difficulty\n"                 &  -- 60
+           "\n"                            &  -- 61
+           " Easy\n"                       &  -- 62
+           " Normal\n"                     &  -- 63
+           " Hard\n"                       &  -- 64
+           " Hardest\n"                    &  -- 65
+           "\n"                            &  -- 66
+           " Back to main menu\n"          &  -- 67
+           " Time: %s\n"                   &  -- 68
+           " Time Adjust\n"                &  -- 69
+           "\n"                            &  -- 70
+           " Easy\n"                       &  -- 71
+           " Normal\n"                     &  -- 72
+           " Hard\n"                       &  -- 73
+           " Hardest\n"                    &  -- 74
+           "\n"                            &  -- 75
+           " Back to main menu\n"          &  -- 76
+           " Demo sounds\n"                &  -- 77
+           " Gear: toggle\n"               &  -- 78
+           " Gear indicator\n"             &  -- 79
+           "\n"                            &  -- 80
+           " Close Menu\n"                ;  -- 81
 
-   " Demo Headline A\n"     &
-   "\n"                     &
-   " Item A.1\n"            &
-   " Item A.2\n"            &
-   " Item A.3\n"            &
-   " Item A.4\n"            &
-   "\n"                     &
-   " Demo Headline B\n"     &
-   "\n"                     &
+--------------------------------------------------------------------------------------------------------------------
+-- Menu groups
+--------------------------------------------------------------------------------------------------------------------
 
-   " HDMI: %s\n"            &    -- HDMI submenu
-   " HDMI Settings\n"       &
-   "\n"                     &
-   " 720p 50 Hz 16:9\n"     &
-   " 720p 60 Hz 16:9\n"     &
-   " 576p 50 Hz 4:3\n"      &
-   " 576p 50 Hz 5:4\n"      &
-   " 640x480 60 Hz\n"       &
-   " 720x480 59.94 Hz\n"    &
-   " 800x600 60 Hz\n"       &
-   "\n"                     &
-   " Back to main menu\n"   &
-
-   "\n"                     &
-   " Drives\n"              &
-   "\n"                     &
-   " Drive X:%s\n"          &
-   " Drive Y:%s\n"          &
-   " Drive Z:%s\n"          &
-   "\n"                     &
-   " Another Headline\n"    &
-   "\n"                     &
-   " HDMI: CRT emulation\n" &
-   " HDMI: Zoom-in\n"       &
-   " Audio improvements\n"  &
-   "\n"                     &
-   " Close Menu\n";
-
--- define your own constants here and choose meaningful names
--- make sure that your first group uses the value 1 (0 means "no menu item", such as text and line),
--- and be aware that you can only have a maximum of 254 groups (255 means "Close Menu");
--- also make sure that your group numbers are monotonic increasing (e.g. 1, 2, 3, 4, ...)
--- single-select items and therefore also drive mount items need to have unique identifiers
-constant OPTM_G_Demo_A     : integer := 1;
-constant OPTM_G_HDMI       : integer := 2;
-constant OPTM_G_Drive_X    : integer := 3;
-constant OPTM_G_Drive_Y    : integer := 4;
-constant OPTM_G_Drive_Z    : integer := 5;
-constant OPTM_G_CRT        : integer := 6;
-constant OPTM_G_Zoom       : integer := 7;
-constant OPTM_G_Audio      : integer := 8;
+constant OPTM_G_CRT         : integer := 1;
+constant OPTM_G_HDMI        : integer := 2;
+constant OPTM_G_VGA_MODES   : integer := 3;
+constant OPTM_G_AUDIO       : integer := 4;
+constant OPTM_G_STEER       : integer := 5;
+constant OPTM_G_POTPOL      : integer := 6;
+constant OPTM_G_COIN        : integer := 7;
+constant OPTM_G_CAB         : integer := 8;
+constant OPTM_G_DIFF        : integer := 9;
+constant OPTM_G_TIME        : integer := 10;
+constant OPTM_G_DEMO        : integer := 11;
+constant OPTM_G_GEART       : integer := 12;
+constant OPTM_G_GEARI       : integer := 13;
 
 -- !!! DO NOT TOUCH !!!
 type OPTM_GTYPE is array (0 to OPTM_SIZE - 1) of integer range 0 to 2**OPTM_GTC- 1;
 
--- define your menu groups: which menu items are belonging together to form a group?
--- where are separator lines? which items should be selected by default?
--- make sure that you have exactly the same amount of entries here than in OPTM_ITEMS and defined by OPTM_SIZE
-constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_TEXT + OPTM_G_HEADLINE,            -- Headline "Demo Headline A"
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_Demo_A + OPTM_G_START,             -- Item A.1, cursor start position
-                                             OPTM_G_Demo_A + OPTM_G_STDSEL,            -- Item A.2, selected by default
-                                             OPTM_G_Demo_A,                            -- Item A.3
-                                             OPTM_G_Demo_A,                            -- Item A.4
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- Headline "Demo Headline B"
-                                             OPTM_G_LINE,                              -- Line
-
-                                             OPTM_G_SUBMENU,                           -- HDMI submenu block: START: "HDMI: %s"
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- Headline "HDMI Settings"
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_HDMI + OPTM_G_STDSEL,              -- 720p 50 Hz 16:9, selected by default
-                                             OPTM_G_HDMI,                              -- 720p 60 Hz 16:9
-                                             OPTM_G_HDMI,                              -- 576p 50 Hz 4:3
-                                             OPTM_G_HDMI,                              -- 576p 50 Hz 5:4
-                                             OPTM_G_HDMI,                              -- 640x480 60 Hz
-                                             OPTM_G_HDMI,                              -- 720x480 59.94 Hz
-                                             OPTM_G_HDMI,                              -- 600p 60 Hz
-                                             OPTM_G_LINE,                              -- open
-                                             OPTM_G_CLOSE + OPTM_G_SUBMENU,            -- Close submenu / back to main menu
-                                                                                       -- HDMI submenu block: END
-
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- Headline "Drives"
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_Drive_X + OPTM_G_MOUNT_DRV,        -- Drive X
-                                             OPTM_G_Drive_Y + OPTM_G_MOUNT_DRV,        -- Drive Y
-                                             OPTM_G_Drive_Z + OPTM_G_MOUNT_DRV,        -- Drive Z
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_TEXT + OPTM_G_HEADLINE,            -- Headline "Another Headline"
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_CRT     + OPTM_G_SINGLESEL,        -- On/Off toggle ("Single Select")
-                                             OPTM_G_Zoom    + OPTM_G_SINGLESEL,        -- On/Off toggle ("Single Select")
-                                             OPTM_G_Audio   + OPTM_G_SINGLESEL,        -- On/Off toggle ("Single Select")
-                                             OPTM_G_LINE,                              -- Line
-                                             OPTM_G_CLOSE                              -- Close Menu
-                                           );
+constant OPTM_GROUPS : OPTM_GTYPE := (
+   OPTM_G_TEXT + OPTM_G_HEADLINE,                             --  0 Out Run
+   OPTM_G_LINE,                                               --  1 
+   OPTM_G_CRT + OPTM_G_SINGLESEL + OPTM_G_START,              --  2 HDMI: CRT emulation
+   OPTM_G_SUBMENU,                                            --  3 HDMI: %s
+   OPTM_G_HEADLINE,                                           --  4 HDMI Settings
+   OPTM_G_LINE,                                               --  5 
+   OPTM_G_HDMI,                                               --  6 720p 50 Hz 16:9
+   OPTM_G_HDMI + OPTM_G_STDSEL,                               --  7 720p 60 Hz 16:9
+   OPTM_G_HDMI,                                               --  8 576p 50 Hz 4:3
+   OPTM_G_HDMI,                                               --  9 576p 50 Hz 5:4
+   OPTM_G_HDMI,                                               -- 10 640x480 60 Hz
+   OPTM_G_HDMI,                                               -- 11 720x480 59.94 Hz
+   OPTM_G_HDMI,                                               -- 12 800x600 60 Hz
+   OPTM_G_LINE,                                               -- 13 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 14 Back to main menu
+   OPTM_G_SUBMENU,                                            -- 15 VGA: %s
+   OPTM_G_HEADLINE,                                           -- 16 VGA Display Mode
+   OPTM_G_LINE,                                               -- 17 
+   OPTM_G_VGA_MODES + OPTM_G_STDSEL,                          -- 18 Standard
+   OPTM_G_LINE,                                               -- 19 
+   OPTM_G_TEXT,                                               -- 20 Retro 15 kHz mode
+   OPTM_G_LINE,                                               -- 21 
+   OPTM_G_VGA_MODES,                                          -- 22 15 kHz with HS/VS
+   OPTM_G_VGA_MODES,                                          -- 23 15 kHz with CSYNC
+   OPTM_G_LINE,                                               -- 24 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 25 Back to main menu
+   OPTM_G_AUDIO + OPTM_G_SINGLESEL,                           -- 26 Audio improvements
+   OPTM_G_LINE,                                               -- 27 
+   OPTM_G_SUBMENU,                                            -- 28 Steering: %s
+   OPTM_G_HEADLINE,                                           -- 29 Steering
+   OPTM_G_LINE,                                               -- 30 
+   OPTM_G_STEER + OPTM_G_STDSEL,                              -- 31 Joystick
+   OPTM_G_STEER,                                              -- 32 Paddle (port 2)
+   OPTM_G_LINE,                                               -- 33 
+   OPTM_G_TEXT + OPTM_G_HEADLINE,                             -- 34 POT button polarity
+   OPTM_G_LINE,                                               -- 35 
+   OPTM_G_POTPOL + OPTM_G_STDSEL,                             -- 36 High active
+   OPTM_G_POTPOL,                                             -- 37 Low active
+   OPTM_G_LINE,                                               -- 38 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 39 Back to main menu
+   OPTM_G_SUBMENU,                                            -- 40 Coin A: %s
+   OPTM_G_HEADLINE,                                           -- 41 Coin A
+   OPTM_G_LINE,                                               -- 42 
+   OPTM_G_COIN + OPTM_G_STDSEL,                               -- 43 1 Coin 1 Credit
+   OPTM_G_COIN,                                               -- 44 1 Coin 2 Credits
+   OPTM_G_COIN,                                               -- 45 1 Coin 3 Credits
+   OPTM_G_COIN,                                               -- 46 2 Coins 1 Credit
+   OPTM_G_COIN,                                               -- 47 3 Coins 1 Credit
+   OPTM_G_COIN,                                               -- 48 Free Play
+   OPTM_G_LINE,                                               -- 49 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 50 Back to main menu
+   OPTM_G_SUBMENU,                                            -- 51 Cabinet: %s
+   OPTM_G_HEADLINE,                                           -- 52 Cabinet
+   OPTM_G_LINE,                                               -- 53 
+   OPTM_G_CAB + OPTM_G_STDSEL,                                -- 54 Mini Up
+   OPTM_G_CAB,                                                -- 55 Up Cockpit
+   OPTM_G_CAB,                                                -- 56 Moving
+   OPTM_G_LINE,                                               -- 57 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 58 Back to main menu
+   OPTM_G_SUBMENU,                                            -- 59 Difficulty: %s
+   OPTM_G_HEADLINE,                                           -- 60 Difficulty
+   OPTM_G_LINE,                                               -- 61 
+   OPTM_G_DIFF,                                               -- 62 Easy
+   OPTM_G_DIFF + OPTM_G_STDSEL,                               -- 63 Normal
+   OPTM_G_DIFF,                                               -- 64 Hard
+   OPTM_G_DIFF,                                               -- 65 Hardest
+   OPTM_G_LINE,                                               -- 66 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 67 Back to main menu
+   OPTM_G_SUBMENU,                                            -- 68 Time: %s
+   OPTM_G_HEADLINE,                                           -- 69 Time Adjust
+   OPTM_G_LINE,                                               -- 70 
+   OPTM_G_TIME,                                               -- 71 Easy
+   OPTM_G_TIME + OPTM_G_STDSEL,                               -- 72 Normal
+   OPTM_G_TIME,                                               -- 73 Hard
+   OPTM_G_TIME,                                               -- 74 Hardest
+   OPTM_G_LINE,                                               -- 75 
+   OPTM_G_CLOSE + OPTM_G_SUBMENU,                             -- 76 Back to main menu
+   OPTM_G_DEMO + OPTM_G_SINGLESEL + OPTM_G_STDSEL,            -- 77 Demo sounds
+   OPTM_G_GEART + OPTM_G_SINGLESEL,                           -- 78 Gear: toggle
+   OPTM_G_GEARI + OPTM_G_SINGLESEL,                           -- 79 Gear indicator
+   OPTM_G_LINE,                                               -- 80 
+   OPTM_G_CLOSE                                               -- 81 Close Menu
+);
 
 --------------------------------------------------------------------------------------------------------------------
 -- !!! CAUTION: M2M FRAMEWORK CODE !!! DO NOT TOUCH ANYTHING BELOW THIS LINE !!!

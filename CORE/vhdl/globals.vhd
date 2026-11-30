@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------------------
 -- MiSTer2MEGA65 Framework
 --
--- Global constants
+-- Global constants for the Out Run (jtoutrun) port
 --
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -17,15 +17,66 @@ use work.video_modes_pkg.all;
 package globals is
 
 ----------------------------------------------------------------------------------------------------------
+-- On-Screen-Menu bit positions: these MUST match the line numbers of OPTM_ITEMS in config.vhd
+----------------------------------------------------------------------------------------------------------
+
+constant C_MENU_CRT_EMULATION : natural := 2;
+constant C_MENU_HDMI_16_9_50  : natural := 6;
+constant C_MENU_HDMI_16_9_60  : natural := 7;
+constant C_MENU_HDMI_4_3_50   : natural := 8;
+constant C_MENU_HDMI_5_4_50   : natural := 9;
+constant C_MENU_HDMI_640_60   : natural := 10;
+constant C_MENU_HDMI_720_5994 : natural := 11;
+constant C_MENU_SVGA_800_60   : natural := 12;
+
+constant C_MENU_VGA_STD       : natural := 18;
+constant C_MENU_VGA_15KHZHSVS : natural := 22;
+constant C_MENU_VGA_15KHZCS   : natural := 23;
+
+constant C_MENU_IMPROVE_AUDIO : natural := 26;
+
+-- Steering source
+constant C_MENU_STEER_JOY     : natural := 31;   -- joystick port 1, digital
+constant C_MENU_STEER_PADDLE  : natural := 32;   -- paddle in port 2 (POT X), analog
+
+-- Polarity of the POT X / POT Y lines when used as extra buttons
+constant C_MENU_POTPOL_HIGH   : natural := 36;
+constant C_MENU_POTPOL_LOW    : natural := 37;
+
+-- Coin A (DIP SWA 1-4). "Free Play" also sets Coin B to 0
+constant C_MENU_COIN_1C1C     : natural := 43;
+constant C_MENU_COIN_1C2C     : natural := 44;
+constant C_MENU_COIN_1C3C     : natural := 45;
+constant C_MENU_COIN_2C1C     : natural := 46;
+constant C_MENU_COIN_3C1C     : natural := 47;
+constant C_MENU_COIN_FREE     : natural := 48;
+
+-- Cabinet (DIP SWB 1-2)
+constant C_MENU_CAB_MINI      : natural := 54;
+constant C_MENU_CAB_COCKPIT   : natural := 55;
+constant C_MENU_CAB_MOVING    : natural := 56;
+
+-- Difficulty (DIP SWB 7-8)
+constant C_MENU_DIFF_EASY     : natural := 62;
+constant C_MENU_DIFF_NORMAL   : natural := 63;
+constant C_MENU_DIFF_HARD     : natural := 64;
+constant C_MENU_DIFF_HARDEST  : natural := 65;
+
+-- Time adjust (DIP SWB 5-6)
+constant C_MENU_TIME_EASY     : natural := 71;
+constant C_MENU_TIME_NORMAL   : natural := 72;
+constant C_MENU_TIME_HARD     : natural := 73;
+constant C_MENU_TIME_HARDEST  : natural := 74;
+
+-- Single selects
+constant C_MENU_DEMO_SOUNDS   : natural := 77;   -- DIP SWB 3
+constant C_MENU_GEAR_TOGGLE   : natural := 78;   -- jtoutrun extra DIP bit 16
+constant C_MENU_GEAR_SHOW     : natural := 79;   -- jtoutrun extra DIP bit 17
+
+----------------------------------------------------------------------------------------------------------
 -- QNICE Firmware
 ----------------------------------------------------------------------------------------------------------
 
--- QNICE Firmware: Use the regular QNICE "operating system" called "Monitor" while developing and
--- debugging the firmware/ROM itself. If you are using the M2M ROM (the "Shell") as provided by the
--- framework, then always use the release version of the M2M firmware: QNICE_FIRMWARE_M2M
---
--- Hint: You need to run QNICE/tools/make-toolchain.sh to obtain "monitor.rom" and
--- you need to run CORE/m2m-rom/make_rom.sh to obtain the .rom file
 constant QNICE_FIRMWARE_MONITOR   : string  := "../../../M2M/QNICE/monitor/monitor.rom";    -- debug/development
 constant QNICE_FIRMWARE_M2M       : string  := "../../../CORE/m2m-rom/m2m-rom.rom";         -- release
 
@@ -35,13 +86,12 @@ constant QNICE_FIRMWARE           : string  := QNICE_FIRMWARE_M2M;
 ----------------------------------------------------------------------------------------------------------
 -- Clock Speed(s)
 --
--- Important: Make sure that you use very exact numbers - down to the actual Hertz - because some cores
--- rely on these exact numbers. By default M2M supports one core clock speed. In case you need more,
--- then add all the clocks speeds here by adding more constants.
+-- jtoutrun runs everything (game logic, CPUs, sound, video) from one ~50.318 MHz clock:
+-- MiSTer uses JTFRAME_PLL6293, i.e. 8 x 6.2898 MHz pixel clock (JTFRAME_MCLK = 50_318_176).
+-- clk.vhd generates 100 MHz * 9.875 / 19.625 = 50.318471 MHz (+6 ppm).
 ----------------------------------------------------------------------------------------------------------
 
--- @TODO: Your core's clock speed
-constant CORE_CLK_SPEED       : natural := 54_000_000;   -- @TODO YOURCORE expects 54 MHz
+constant CORE_CLK_SPEED       : natural := 50_318_471;
 
 -- System clock speed (crystal that is driving the FPGA) and QNICE clock speed
 -- !!! Do not touch !!!
@@ -52,14 +102,9 @@ constant QNICE_CLK_SPEED      : natural := 50_000_000;   -- a change here has de
 -- Video Mode
 ----------------------------------------------------------------------------------------------------------
 
--- Rendering constants (in pixels)
---    VGA_*   size of the core's target output post scandoubler
---    If in doubt, use twice the values found in this link:
---    https://mister-devel.github.io/MkDocs_MiSTer/advanced/nativeres/#arcade-core-default-native-resolutions
-constant VGA_DX               : natural := 720;
-constant VGA_DY               : natural := 576;
-
---    FONT_*  size of one OSM character
+-- Out Run is 320x224, horizontal. OSM size is the scandoubled size.
+constant VGA_DX               : natural := 640;
+constant VGA_DY               : natural := 448;
 constant FONT_FILE            : string  := "../font/Anikki-16x16-m2m.rom";
 constant FONT_DX              : natural := 16;
 constant FONT_DY              : natural := 16;
@@ -76,30 +121,16 @@ constant VRAM_ADDR_WIDTH      : natural := f_log2(CHAR_MEM_SIZE);
 
 constant C_HMAP_M2M           : std_logic_vector(15 downto 0) := x"0000";     -- Reserved for the M2M framework
 constant C_HMAP_DEMO          : std_logic_vector(15 downto 0) := x"0200";     -- Start address reserved for core
+-- Stage 2/3 (not used yet): PCM samples and sprites will be auto-loaded into HyperRAM above C_HMAP_DEMO
 
 ----------------------------------------------------------------------------------------------------------
--- Virtual Drive Management System
+-- Virtual Drive Management System: not used
 ----------------------------------------------------------------------------------------------------------
 
--- example virtual drive handler, which is connected to nothing and only here to demo
--- the file- and directory browsing capabilities of the firmware
-constant C_DEV_DEMO_VD        : std_logic_vector(15 downto 0) := x"0101";
-constant C_DEV_DEMO_NOBUFFER  : std_logic_vector(15 downto 0) := x"AAAA";
-
--- Virtual drive management system (handled by vdrives.vhd and the firmware)
--- If you are not using virtual drives, make sure that:
---    C_VDNUM        is 0
---    C_VD_DEVICE    is x"EEEE"
---    C_VD_BUFFER    is (x"EEEE", x"EEEE")
--- Otherwise make sure that you wire C_VD_DEVICE in the qnice_ramrom_devices process and that you
--- have as many appropriately sized RAM buffers for disk images as you have drives
 type vd_buf_array is array(natural range <>) of std_logic_vector;
-constant C_VDNUM              : natural := 3;                                          -- amount of virtual drives; maximum is 15
-constant C_VD_DEVICE          : std_logic_vector(15 downto 0) := C_DEV_DEMO_VD;        -- device number of vdrives.vhd device
-constant C_VD_BUFFER          : vd_buf_array := (  C_DEV_DEMO_NOBUFFER,
-                                                   C_DEV_DEMO_NOBUFFER,
-                                                   C_DEV_DEMO_NOBUFFER,
-                                                   x"EEEE");                           -- Always finish the array using x"EEEE"
+constant C_VDNUM              : natural := 0;
+constant C_VD_DEVICE          : std_logic_vector(15 downto 0) := x"EEEE";
+constant C_VD_BUFFER          : vd_buf_array := (x"EEEE", x"EEEE");
 
 ----------------------------------------------------------------------------------------------------------
 -- System for handling simulated cartridges and ROM loaders
@@ -118,44 +149,53 @@ constant C_CRTROMTYPE_SDRAM      : std_logic_vector(15 downto 0) := x"0002";    
 constant C_CRTROMTYPE_MANDATORY  : std_logic_vector(15 downto 0) := x"0003";
 constant C_CRTROMTYPE_OPTIONAL   : std_logic_vector(15 downto 0) := x"0004";
 
-
--- Manually loadable ROMs and cartridges as defined in config.vhd
--- If you are not using this, then make sure that:
---    C_CRTROM_MAN_NUM    is 0
---    C_CRTROMS_MAN       is (x"EEEE", x"EEEE", x"EEEE")
--- Each entry of the array consists of two constants:
---    1) Type of CRT or ROM: Load to a QNICE device, load into HyperRAM, load into SDRAM
---    2) If (1) = QNICE device, then this is the device ID
---       else it is a 4k window in HyperRAM or in SDRAM
--- In case we are loading to a QNICE device, then the control and status register is located at the 4k window 0xFFFF.
--- @TODO: See @TODO for more details about the control and status register
-constant C_CRTROMS_MAN_NUM       : natural := 0;                                       -- amount of manually loadable ROMs and carts; maximum is 16
+-- Manually loadable ROMs and cartridges: not used
+constant C_CRTROMS_MAN_NUM       : natural := 0;
 constant C_CRTROMS_MAN           : crtrom_buf_array := ( x"EEEE", x"EEEE",
                                                          x"EEEE");                     -- Always finish the array using x"EEEE"
 
--- Automatically loaded ROMs: These ROMs are loaded before the core starts
---
--- Works similar to manually loadable ROMs and cartridges and each line item has two additional parameters:
---    1) and 2) see above
---    3) Mandatory or optional ROM
---    4) Start address of ROM file name within C_CRTROM_AUTO_NAMES
--- If you are not using this, then make sure that:
---    C_CRTROMS_AUTO_NUM  is 0
---    C_CRTROMS_AUTO      is (x"EEEE", x"EEEE", x"EEEE", x"EEEE", x"EEEE")
--- How to pass the filenames of the ROMs to the framework:
---    C_CRTROMS_AUTO_NAMES is a concatenation of all filenames (see config.vhd's WHS_DATA for an example of how to concatenate)
---    The start addresses of the filename can be determined similarly to how it is done in config.vhd's HELP_x_START
---    using a concatenated addition and VHDL's string length operator.
---    IMPORTANT: a) The framework is not doing any consistency or error check when it comes to C_CRTROMS_AUTO_NAMES, so you
---                  need to be extra careful that the string itself plus the start position of the namex are correct.
---               b) Don't forget to zero-terminate each of your substrings of C_CRTROMS_AUTO_NAMES by adding "& ENDSTR;"
---               c) Don't forget to finish the C_CRTROMS_AUTO array with x"EEEE"
+-- Out Run ROM devices (one QNICE device per file, all download-only).
+-- Files are produced by outrun_roms.py; multi-byte files are little-endian words.
+constant C_DEV_OR_MAIN        : std_logic_vector(15 downto 0) := x"0102";  -- outrun_main.rom    256 KiB
+constant C_DEV_OR_SUB         : std_logic_vector(15 downto 0) := x"0103";  -- outrun_sub.rom     256 KiB
+constant C_DEV_OR_SND         : std_logic_vector(15 downto 0) := x"0104";  -- outrun_snd.rom      64 KiB
+constant C_DEV_OR_TILES       : std_logic_vector(15 downto 0) := x"0105";  -- outrun_tiles.rom   256 KiB
+constant C_DEV_OR_ROAD0       : std_logic_vector(15 downto 0) := x"0106";  -- outrun_road0.rom    32 KiB
+constant C_DEV_OR_ROAD1       : std_logic_vector(15 downto 0) := x"0107";  -- outrun_road1.rom    32 KiB
+-- Reserved for stage 2/3: PCM (x"0108") and sprites (x"0109")
 
--- M2M framework constants
-constant C_CRTROMS_AUTO_NUM      : natural := 0;                                       -- Amount of automatically loadable ROMs and carts, maximum is 16
-constant C_CRTROMS_AUTO_NAMES    : string  := "" & ENDSTR;
-constant C_CRTROMS_AUTO          : crtrom_buf_array := ( x"EEEE", x"EEEE", x"EEEE", x"EEEE",
-                                                         x"EEEE");                     -- Always finish the array using x"EEEE"
+constant C_OR_MAIN_NAME       : string := "/arcade/outrun/outrun_main.rom"  & ENDSTR;
+constant C_OR_SUB_NAME        : string := "/arcade/outrun/outrun_sub.rom"   & ENDSTR;
+constant C_OR_SND_NAME        : string := "/arcade/outrun/outrun_snd.rom"   & ENDSTR;
+constant C_OR_TILES_NAME      : string := "/arcade/outrun/outrun_tiles.rom" & ENDSTR;
+constant C_OR_ROAD0_NAME      : string := "/arcade/outrun/outrun_road0.rom" & ENDSTR;
+constant C_OR_ROAD1_NAME      : string := "/arcade/outrun/outrun_road1.rom" & ENDSTR;
+
+-- Start offsets of each file name within C_CRTROMS_AUTO_NAMES
+constant C_OR_MAIN_START      : natural := 0;
+constant C_OR_SUB_START       : natural := C_OR_MAIN_START  + C_OR_MAIN_NAME'length;
+constant C_OR_SND_START       : natural := C_OR_SUB_START   + C_OR_SUB_NAME'length;
+constant C_OR_TILES_START     : natural := C_OR_SND_START   + C_OR_SND_NAME'length;
+constant C_OR_ROAD0_START     : natural := C_OR_TILES_START + C_OR_TILES_NAME'length;
+constant C_OR_ROAD1_START     : natural := C_OR_ROAD0_START + C_OR_ROAD0_NAME'length;
+
+constant C_CRTROMS_AUTO_NUM   : natural := 6;
+constant C_CRTROMS_AUTO_NAMES : string  := C_OR_MAIN_NAME  &
+                                           C_OR_SUB_NAME   &
+                                           C_OR_SND_NAME   &
+                                           C_OR_TILES_NAME &
+                                           C_OR_ROAD0_NAME &
+                                           C_OR_ROAD1_NAME &
+                                           ENDSTR;
+
+constant C_CRTROMS_AUTO : crtrom_buf_array := (
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_MAIN,  C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_MAIN_START,  16)),
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_SUB,   C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_SUB_START,   16)),
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_SND,   C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_SND_START,   16)),
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_TILES, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_TILES_START, 16)),
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_ROAD0, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_ROAD0_START, 16)),
+   C_CRTROMTYPE_DEVICE, C_DEV_OR_ROAD1, C_CRTROMTYPE_MANDATORY, std_logic_vector(to_unsigned(C_OR_ROAD1_START, 16)),
+   x"EEEE");                                                                           -- Always finish the array using x"EEEE"
 
 ----------------------------------------------------------------------------------------------------------
 -- Audio filters
@@ -177,4 +217,3 @@ constant audio_att      : std_logic_vector( 4 downto 0) := "00000";
 constant audio_mix      : std_logic_vector( 1 downto 0) := "00"; -- 0 - no mix, 1 - 25%, 2 - 50%, 3 - 100% (mono)
 
 end package globals;
-

@@ -1,0 +1,3 @@
+jtcores commit: 0a4aa3e
+fx68k: 1217ab8  jt51: 2ca6601  jt8255: 3bb5f7e
+Local change: s16b/hdl/jts16b_mapper.v line 247 sensitivity list -> @(*) (same behaviour)

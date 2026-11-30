@@ -14,3 +14,9 @@
 create_generated_clock -name main_clk      [get_pins CORE/clk_gen/i_clk_main/CLKOUT0]
 # Add more clocks here, if needed
 
+
+## Out Run: QNICE -> core ROM download handshake (jtoutrun_m2m.v, module or_dl_cdc).
+## req/ack are double synchronised (ASYNC_REG); hold is stable for >= 2 core clocks before it is sampled.
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/req_reg}]   -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/req_s_reg[0]}]
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_reg}]   -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_s_reg[0]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/hold_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/prog_*_reg*}]
