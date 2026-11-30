@@ -21,9 +21,22 @@ set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =
 set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_reg}]   -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/ack_s_reg[0]}]
 set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_cdc/hold_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_cdc/prog_*_reg*}]
 
-## Out Run: PCM sample cache <-> HyperRAM clock domain (jtoutrun_m2m.v, module or_pcm_hr).
-## req/ack toggles are double synchronised; line and hr_buf are stable while they are read.
-set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/req_reg}]       -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/req_s_reg[0]}]
-set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/ack_reg}]       -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/ack_s_reg[0]}]
-set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/line_reg[*]}]   -to [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/hr_address_reg[*]}]
-set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_pcmhr/hr_buf_reg[*]}] -to [get_clocks main_clk]
+## Out Run: PCM and sprite caches <-> HyperRAM clock domain (jtoutrun_m2m.v: u_pcm, u_obj, u_hr).
+## req/ack toggles are double synchronised; hr_addr and the burst buffers are stable while they are read.
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_pcm/req_reg}]      -to [get_cells -hierarchical -filter {NAME =~ */u_hr/req0_s_reg[0]}]
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_obj/req_reg}]      -to [get_cells -hierarchical -filter {NAME =~ */u_hr/req1_s_reg[0]}]
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_hr/ack0_reg}]      -to [get_cells -hierarchical -filter {NAME =~ */u_pcm/ack_s_reg[0]}]
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_hr/ack1_reg}]      -to [get_cells -hierarchical -filter {NAME =~ */u_obj/ack_s_reg[0]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_pcm/hr_addr_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_hr/hr_address_reg[*]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_obj/hr_addr_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_hr/hr_address_reg[*]}]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_hr/buf0_reg[*]}]   -to [get_clocks main_clk]
+set_max_delay -datapath_only 20.0 -from [get_cells -hierarchical -filter {NAME =~ */u_hr/buf1_reg[*]}]   -to [get_clocks main_clk]
+
+## Out Run: sprite frame buffer bridge (jtoutrun_m2m.v, u_lfb: three or_afifo dual-clock FIFOs).
+## Gray pointers are double synchronised; the FIFO memory is read only after the
+## synchronised pointer shows the entry, so its data path only needs a bounded delay.
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_lfb/*/wgray_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_lfb/*/wgray_r1_reg[*]}]
+set_max_delay -datapath_only 8.0  -from [get_cells -hierarchical -filter {NAME =~ */u_lfb/*/rgray_reg[*]}] -to [get_cells -hierarchical -filter {NAME =~ */u_lfb/*/rgray_w1_reg[*]}]
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_lfb/u_cmd/mem_reg*}] -to [get_clocks hr_clk]
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_lfb/u_wr/mem_reg*}]  -to [get_clocks hr_clk]
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter {NAME =~ */u_lfb/u_rd/mem_reg*}]  -to [get_clocks main_clk]

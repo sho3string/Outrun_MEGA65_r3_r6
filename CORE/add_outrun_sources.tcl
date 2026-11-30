@@ -20,6 +20,8 @@ proc add_outrun_sources {} {
     # Out Run wrapper and macros
     lappend files $core/verilog/jtoutrun_m2m_defs.vh
     lappend files $core/verilog/jtoutrun_m2m.v
+    # modified copies of jtframe modules (or_*.v), e.g. the ping-pong line-frame buffer
+    foreach f [glob -nocomplain $core/verilog/or_*.v] { lappend files $f }
     # Jotego sources (copied from jtcores, see jotego/VERSION.txt)
     foreach pat {
         outrun/hdl/*.v

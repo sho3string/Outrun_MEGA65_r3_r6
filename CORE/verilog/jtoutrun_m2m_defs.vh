@@ -3,8 +3,9 @@
 // Verilog macros for building jtoutrun under Vivado for the MEGA65.
 // Taken from "jtframe cfgstr outrun -t mister" (jtcores, see jotego/VERSION.txt)
 // with the MiSTer-only parts removed:
-//   - JTFRAME_LF_BUFFER is NOT defined in stage 1: objects use the core's
-//     internal line buffer path; the line-frame buffer comes with sprites.
+//   - JTFRAME_LF_BUFFER is defined (stage 3), as on MiSTer: the sprite layer
+//     goes through the line-frame buffer, stored in HyperRAM. Without it the
+//     sprite engine cannot finish the busiest lines at ~50 MHz.
 //   - NODEC is defined: Out Run Rev B is not encrypted, so the FD1089/FD1094
 //     decoders and their 8 kB key PROM are left out (saves BRAM).
 //
@@ -31,6 +32,11 @@
 `define JTFRAME_IOCTL_RD    32768
 `define JTFRAME_NOMULTIWAY
 `define JTFRAME_RELEASE
+
+// line-frame buffer for objects (stage 3)
+`define JTFRAME_LF_BUFFER
+`define JTFRAME_LF_VW       8
+`define JTFRAME_LF_HW       9
 
 // ROM regions of the jtframe download image (used by localparams in the core)
 `define JTFRAME_HEADER      16

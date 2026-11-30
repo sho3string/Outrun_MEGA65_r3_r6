@@ -4,8 +4,8 @@
 
     This replaces the jtframe-generated jtoutrun_game_sdram.v: every SDRAM bus
     from cfg/mem.yaml is served from FPGA block RAM, except the Sega PCM
-    samples, which come from HyperRAM through a small cache (stage 2).
-    Sprites are still stubbed (stage 3).
+    samples (stage 2) and the sprites (stage 3), which come from HyperRAM
+    through small caches.
 
     Clock: one clock (clk, ~50.318 MHz) for game, clk48 and sound, as on MiSTer
     with JTFRAME_PLL6293. Clock enables are copied from the generated wrapper.
@@ -50,13 +50,17 @@ module jtoutrun_m2m(
     input      [ 3:0] gfx_en,
     input             pcm_en,       // 0 mutes the Sega PCM channels
 
-    // HyperRAM (hr_clk domain, Avalon MM, 16-bit words). PCM samples only.
+    // HyperRAM (hr_clk domain, Avalon MM, 16-bit words): PCM samples, sprites
+    // and the line-frame buffer for the sprite layer.
     // The M2M loader stores one ROM byte per 16-bit word (in bits 7:0).
     input             hr_clk,
     input             hr_rst,
     output            hr_read,
+    output            hr_write,
     output     [31:0] hr_address,
     output     [ 7:0] hr_burstcount,
+    output     [15:0] hr_writedata,
+    output     [ 1:0] hr_byteenable,
     input      [15:0] hr_readdata,
     input             hr_readdatavalid,
     input             hr_waitrequest,
@@ -194,6 +198,12 @@ wire        char_ok, scr1_ok, scr2_ok, obj_ok, obj_cs;
 
 wire [ 7:0] ioctl_din, st_dout, debug_view;
 wire        dip_flip;
+
+// line-frame buffer signals
+wire [ 7:0] game_vrender, ln_v;
+wire [ 8:0] game_hdump, ln_addr;
+wire [15:0] ln_data, ln_dout, ln_pxl;
+wire        ln_done, ln_we, fb_keep, ln_hs, ln_vs, ln_lvbl;
 
 jtoutrun_game u_game(
     .rst        ( rst       ),
@@ -341,36 +351,182 @@ jtoutrun_game u_game(
     .obj_data   ( obj_data  ),
     .obj_cs     ( obj_cs    ),
     .obj_addr   ( obj_addr  ),
-    .obj_ok     ( obj_ok    )
+    .obj_ok     ( obj_ok    ),
+
+    // line-frame buffer (sprites)
+    .game_vrender( game_vrender ),
+    .game_hdump ( game_hdump  ),
+    .ln_addr    ( ln_addr     ),
+    .ln_data    ( ln_data     ),
+    .ln_done    ( ln_done     ),
+    .ln_we      ( ln_we       ),
+    .fb_keep    ( fb_keep     ),
+    .ln_hs      ( ln_hs       ),
+    .ln_vs      ( ln_vs       ),
+    .ln_lvbl    ( ln_lvbl     ),
+    .ln_dout    ( ln_dout     ),
+    .ln_pxl     ( ln_pxl      ),
+    .ln_v       ( ln_v        )
 );
 
 // ---------------------------------------------------------------------------
-// PCM samples from HyperRAM (stage 2) through a small line cache
+// HyperRAM clients: Sega PCM samples (stage 2) and sprites (stage 3).
+// Both files are auto-loaded by M2M with one ROM byte per 16-bit word (7:0).
+//   PCM     C_HMAP_PCM = x"0200" -> word 0x200000, 384k words
+//   sprites C_HMAP_OBJ = x"0260" -> word 0x260000,   1M words
+//   frame   two sprite frames, 2 x 256 lines x 512 pixels x 16 bit
+//           -> word 0x360000, 256k words (written and read by the core only)
+// Each cache asks the HyperRAM domain for one burst at a time through a
+// req/ack toggle; or_hr_sched serves all clients on one Avalon port.
 // ---------------------------------------------------------------------------
-or_pcm_hr #(.BASE(32'h0020_0000)) u_pcmhr(   // = C_HMAP_PCM (x"0200") * 4096 words
-    .clk             ( clk              ),
-    .rst             ( rst              ),
-    .pcm_cs          ( pcm_cs           ),
-    .pcm_addr        ( pcm_addr         ),
-    .pcm_data        ( pcm_data         ),
-    .pcm_ok          ( pcm_ok           ),
+localparam [31:0] HR_PCM_BASE = 32'h0020_0000,
+                  HR_OBJ_BASE = 32'h0026_0000,
+                  HR_LFB_BASE = 32'h0036_0000;
+
+wire        pcm_req, pcm_ack, obj_req, obj_ack;
+wire [31:0] pcm_hr_addr, obj_hr_addr;
+wire [ 63:0] pcm_buf;
+wire [255:0] obj_buf;
+
+or_pcm_cache #(.BASE(HR_PCM_BASE)) u_pcm(
+    .clk        ( clk           ),
+    .rst        ( rst           ),
+    .pcm_cs     ( pcm_cs        ),
+    .pcm_addr   ( pcm_addr      ),
+    .pcm_data   ( pcm_data      ),
+    .pcm_ok     ( pcm_ok        ),
+    .req        ( pcm_req       ),
+    .hr_addr    ( pcm_hr_addr   ),
+    .ack        ( pcm_ack       ),
+    .buf_data   ( pcm_buf       )
+);
+
+or_obj_cache #(.BASE(HR_OBJ_BASE)) u_obj(
+    .clk        ( clk           ),
+    .rst        ( rst           ),
+    .obj_cs     ( obj_cs        ),
+    .obj_addr   ( obj_addr      ),
+    .obj_data   ( obj_data      ),
+    .obj_ok     ( obj_ok        ),
+    .req        ( obj_req       ),
+    .hr_addr    ( obj_hr_addr   ),
+    .ack        ( obj_ack       ),
+    .buf_data   ( obj_buf       )
+);
+
+// ---------------------------------------------------------------------------
+// Line-frame buffer for the sprite layer (JTFRAME_LF_BUFFER), as on MiSTer.
+// The game draws each sprite line at its own pace; Jotego's controller
+// stores finished lines in a double-buffered frame in HyperRAM and reads the
+// line to display back during H blank.
+// ---------------------------------------------------------------------------
+wire        lf_rd, lf_we, lf_busy, lf_dout_ready;
+wire [28:0] lf_addr;
+wire [63:0] lf_din;
+wire [ 7:0] lf_be, lf_burstcnt, lf_st;
+wire [15:0] lf_dout;
+
+or_lfbuf_ddr #(.HW(9),.VW(8)) u_lf_buf(
+    .rst        ( rst           ),
+    .clk        ( clk           ),
+    .pxl_cen    ( pxl_cen       ),
+    .vrender    ( game_vrender  ),
+    .hdump      ( game_hdump    ),
+    .hs         ( HS            ),
+    .vs         ( VS            ),
+    .lhbl       ( LHBL          ),
+    .lvbl       ( LVBL          ),
+    .h_step     ( 9'h100        ),
+    .v_step     ( 9'h100        ),
+    .ln_addr    ( ln_addr       ),
+    .ln_data    ( ln_data       ),
+    .ln_done    ( ln_done       ),
+    .ln_we      ( ln_we         ),
+    .fb_keep    ( fb_keep       ),
+    .ln_hs      ( ln_hs         ),
+    .ln_vs      ( ln_vs         ),
+    .ln_lvbl    ( ln_lvbl       ),
+    .ln_dout    ( ln_dout       ),
+    .ln_pxl     ( ln_pxl        ),
+    .ln_v       ( ln_v          ),
+    .ddram_clk  (               ),
+    .ddram_busy ( lf_busy       ),
+    .ddram_burstcnt( lf_burstcnt ),
+    .ddram_addr ( lf_addr       ),
+    .ddram_dout ( { 48'd0, lf_dout } ),
+    .ddram_dout_ready( lf_dout_ready ),
+    .ddram_rd   ( lf_rd         ),
+    .ddram_din  ( lf_din        ),
+    .ddram_be   ( lf_be         ),
+    .ddram_we   ( lf_we         ),
+    .st_addr    ( 8'd0          ),
+    .st_dout    ( lf_st         )
+);
+
+wire        lf_cmd_valid, lf_cmd_we, lf_cmd_pop, lf_wr_pop, lf_rd_push;
+wire [31:0] lf_cmd_addr;
+wire [ 8:0] lf_wr_level;
+wire [17:0] lf_wr_data;
+wire [15:0] lf_rd_data;
+
+or_lfb_bridge #(.BASE(HR_LFB_BASE)) u_lfb(
+    .clk             ( clk           ),
+    .rst             ( rst           ),
+    .ddram_rd        ( lf_rd         ),
+    .ddram_we        ( lf_we         ),
+    .ddram_addr      ( lf_addr[17:0] ),
+    .ddram_din       ( lf_din[15:0]  ),
+    .ddram_be        ( lf_be[1:0]    ),
+    .ddram_busy      ( lf_busy       ),
+    .ddram_dout      ( lf_dout       ),
+    .ddram_dout_ready( lf_dout_ready ),
+    .hr_clk          ( hr_clk        ),
+    .hr_rst          ( hr_rst        ),
+    .lf_cmd_valid    ( lf_cmd_valid  ),
+    .lf_cmd_we       ( lf_cmd_we     ),
+    .lf_cmd_addr     ( lf_cmd_addr   ),
+    .lf_cmd_pop      ( lf_cmd_pop    ),
+    .lf_wr_level     ( lf_wr_level   ),
+    .lf_wr_data      ( lf_wr_data    ),
+    .lf_wr_pop       ( lf_wr_pop     ),
+    .lf_rd_data      ( lf_rd_data    ),
+    .lf_rd_push      ( lf_rd_push    )
+);
+
+or_hr_sched u_hr(
     .hr_clk          ( hr_clk           ),
     .hr_rst          ( hr_rst           ),
+    // client 0: PCM, 8 words
+    .req0            ( pcm_req          ),
+    .addr0           ( pcm_hr_addr      ),
+    .ack0            ( pcm_ack          ),
+    .buf0            ( pcm_buf          ),
+    // client 1: sprites, 32 words
+    .req1            ( obj_req          ),
+    .addr1           ( obj_hr_addr      ),
+    .ack1            ( obj_ack          ),
+    .buf1            ( obj_buf          ),
+    // client 2: line-frame buffer
+    .lf_cmd_valid    ( lf_cmd_valid     ),
+    .lf_cmd_we       ( lf_cmd_we        ),
+    .lf_cmd_addr     ( lf_cmd_addr      ),
+    .lf_cmd_pop      ( lf_cmd_pop       ),
+    .lf_wr_level     ( lf_wr_level      ),
+    .lf_wr_data      ( lf_wr_data       ),
+    .lf_wr_pop       ( lf_wr_pop        ),
+    .lf_rd_data      ( lf_rd_data       ),
+    .lf_rd_push      ( lf_rd_push       ),
+    // Avalon master
     .hr_read         ( hr_read          ),
+    .hr_write        ( hr_write         ),
     .hr_address      ( hr_address       ),
     .hr_burstcount   ( hr_burstcount    ),
+    .hr_writedata    ( hr_writedata     ),
+    .hr_byteenable   ( hr_byteenable    ),
     .hr_readdata     ( hr_readdata      ),
     .hr_readdatavalid( hr_readdatavalid ),
     .hr_waitrequest  ( hr_waitrequest   )
 );
-
-// ---------------------------------------------------------------------------
-// Stage 3 stub
-// ---------------------------------------------------------------------------
-// Sprites: nibble 0xF ends a sprite line and is never drawn, so all ones
-// makes every sprite finish immediately without drawing anything
-assign obj_data = 32'hffff_ffff;
-assign obj_ok   = 1'b1;
 
 // ---------------------------------------------------------------------------
 // CPU program ROMs (16 bit, 128k words each). Out Run Rev B uses 256 kB per
@@ -555,31 +711,23 @@ endmodule
 // Helpers
 // ===========================================================================
 
-// Sega PCM sample reader: 64 lines x 8 bytes, direct mapped on pcm_addr[8:3].
-// A miss sends the line address to the HyperRAM clock domain (toggle
-// handshake), which reads one 8-word burst and hands the 8 bytes back.
-// pcm_ok stays low until the requested byte is in the cache; the PCM clock
-// enable (jtframe_gated_cen) pauses meanwhile and catches up afterwards.
-module or_pcm_hr #(parameter [31:0] BASE = 32'h0020_0000) (
+// Sega PCM sample cache: 64 lines x 8 bytes, direct mapped on pcm_addr[8:3].
+// A miss requests one 8-word burst. pcm_ok stays low until the byte is in
+// the cache; the PCM clock enable (jtframe_gated_cen) pauses meanwhile and
+// catches up afterwards.
+module or_pcm_cache #(parameter [31:0] BASE = 32'h0020_0000) (
     input             clk,
     input             rst,
     input             pcm_cs,
     input      [18:0] pcm_addr,
     output     [ 7:0] pcm_data,
     output            pcm_ok,
-
-    input             hr_clk,
-    input             hr_rst,
-    output reg        hr_read = 0,
-    output reg [31:0] hr_address = 0,
-    output     [ 7:0] hr_burstcount,
-    input      [15:0] hr_readdata,
-    input             hr_readdatavalid,
-    input             hr_waitrequest
+    // to/from or_hr_sched
+    output reg        req = 0,
+    output reg [31:0] hr_addr = 0,      // stable while a request is pending
+    input             ack,              // HyperRAM clock domain
+    input      [63:0] buf_data          // HyperRAM clock domain, stable once ack toggled
 );
-assign hr_burstcount = 8'd8;
-
-// ---------------- core clock domain ----------------
 (* ram_style = "distributed" *) reg [7:0] mem[0:511];
 reg  [ 9:0] tags[0:63];
 reg  [63:0] valid = 0;
@@ -589,12 +737,10 @@ wire        hit = valid[idx] && tags[idx] == pcm_addr[18:9];
 assign pcm_data = mem[pcm_addr[8:0]];
 assign pcm_ok   = pcm_cs & hit;
 
-reg         req = 0, busy = 0, filling = 0;
-reg  [15:0] line = 0;                       // pcm_addr[18:3] of the line being fetched
+reg         busy = 0, filling = 0;
+reg  [15:0] line = 0;
 reg  [ 2:0] fcnt = 0;
-reg         ack;                            // hr domain, declared here for the synchroniser
 (* ASYNC_REG = "TRUE" *) reg [1:0] ack_s = 0;
-reg  [63:0] hr_buf;                         // hr domain
 
 // A request in flight is always completed (also across a core reset), so the
 // req/ack toggles can never pair a new request with an old burst.
@@ -602,18 +748,19 @@ always @(posedge clk) begin
     ack_s <= { ack_s[0], ack };
     if( !busy ) begin
         if( pcm_cs && !hit ) begin
-            line <= pcm_addr[18:3];
-            req  <= ~req;
-            busy <= 1;
+            line    <= pcm_addr[18:3];
+            hr_addr <= BASE + { 13'd0, pcm_addr[18:3], 3'd0 };
+            req     <= ~req;
+            busy    <= 1;
             valid[idx] <= 0;
         end
     end else if( !filling ) begin
-        if( ack_s[1] == req ) begin         // burst done, hr_buf is stable
+        if( ack_s[1] == req ) begin
             filling <= 1;
             fcnt    <= 0;
         end
     end else begin
-        mem[ { line[5:0], fcnt } ] <= hr_buf[ 8*fcnt +: 8 ];
+        mem[ { line[5:0], fcnt } ] <= buf_data[ 8*fcnt +: 8 ];
         fcnt <= fcnt + 3'd1;
         if( fcnt == 3'd7 ) begin
             tags[ line[5:0] ]  <= line[15:6];
@@ -622,36 +769,367 @@ always @(posedge clk) begin
             busy    <= 0;
         end
     end
-    if( rst ) valid <= 0;                   // reset empties the cache
+    if( rst ) valid <= 0;
 end
+endmodule
 
-// ---------------- HyperRAM clock domain ----------------
-(* ASYNC_REG = "TRUE" *) reg [1:0] req_s = 0;
-reg        reading = 0;
-reg  [2:0] rcnt = 0;
-initial ack = 0;
+// Sprite ROM cache: 16 lines x 8 dwords (32 bytes = 64 source pixels),
+// direct mapped on obj_addr[8:5]. A miss requests one 32-word burst. Every
+// time the draw engine moves to a new line, the neighbouring line in the
+// same direction is fetched ahead (sprites are read forwards, or backwards
+// when they are flipped), so a sprite row streams without waiting.
+module or_obj_cache #(parameter [31:0] BASE = 32'h0026_0000) (
+    input              clk,
+    input              rst,
+    input              obj_cs,
+    input      [19:2]  obj_addr,
+    output     [31:0]  obj_data,
+    output             obj_ok,
+    // to/from or_hr_sched
+    output reg         req = 0,
+    output reg [31:0]  hr_addr = 0,
+    input              ack,
+    input      [255:0] buf_data
+);
+(* ram_style = "distributed" *) reg [31:0] mem[0:127];
+reg  [10:0] tags[0:15];
+reg  [15:0] valid = 0;
 
-always @(posedge hr_clk) begin
-    req_s <= { req_s[0], req };
-    if( hr_rst ) begin
-        hr_read <= 0;                       // a pending request is served after the reset
-        reading <= 0;
-    end else begin
-        if( hr_read && !hr_waitrequest ) hr_read <= 0;
-        if( !reading && !hr_read && req_s[1] != ack ) begin
-            hr_address <= BASE + { 13'd0, line, 3'd0 };  // line is stable while req is pending
-            hr_read    <= 1;
-            reading    <= 1;
-            rcnt       <= 0;
+wire [14:0] la  = obj_addr[19:5];       // line address
+wire [ 3:0] idx = la[3:0];
+wire        hit = valid[idx] && tags[idx] == la[14:4];
+
+assign obj_data = mem[ obj_addr[8:2] ];
+assign obj_ok   = obj_cs & hit;
+
+// read-ahead candidate
+reg  [14:0] last_la = 0, pf_la = 0;
+reg         pf_pend = 0, dir_dn = 0;
+wire [ 3:0] pf_idx  = pf_la[3:0];
+wire        pf_have = valid[pf_idx] && tags[pf_idx] == pf_la[14:4];
+
+reg         busy = 0, filling = 0;
+reg  [14:0] line = 0;
+reg  [ 2:0] fcnt = 0;
+(* ASYNC_REG = "TRUE" *) reg [1:0] ack_s = 0;
+
+always @(posedge clk) begin
+    ack_s <= { ack_s[0], ack };
+
+    // follow the draw engine and pick the next line to read ahead
+    if( obj_cs && la != last_la ) begin
+        last_la <= la;
+        if( la == last_la - 15'd1 ) begin
+            dir_dn <= 1;
+            pf_la  <= la - 15'd1;
+        end else if( la == last_la + 15'd1 ) begin
+            dir_dn <= 0;
+            pf_la  <= la + 15'd1;
+        end else begin                  // a new sprite: forwards unless flipped
+            pf_la  <= dir_dn ? la - 15'd1 : la + 15'd1;
         end
-        if( reading && hr_readdatavalid ) begin
-            hr_buf[ 8*rcnt +: 8 ] <= hr_readdata[7:0];
-            rcnt <= rcnt + 3'd1;
-            if( rcnt == 3'd7 ) begin
-                reading <= 0;
-                ack     <= req_s[1];
+        pf_pend <= 1;
+    end
+
+    if( !busy ) begin
+        if( obj_cs && !hit ) begin              // demand miss first
+            line    <= la;
+            hr_addr <= BASE + { 12'd0, la, 5'd0 };
+            req     <= ~req;
+            busy    <= 1;
+            valid[idx] <= 0;
+        end else if( pf_pend && !(obj_cs && la != last_la) ) begin
+            pf_pend <= 0;
+            if( !pf_have && pf_idx != idx ) begin  // never evict the line being drawn
+                line    <= pf_la;
+                hr_addr <= BASE + { 12'd0, pf_la, 5'd0 };
+                req     <= ~req;
+                busy    <= 1;
+                valid[pf_idx] <= 0;
             end
         end
+    end else if( !filling ) begin
+        if( ack_s[1] == req ) begin
+            filling <= 1;
+            fcnt    <= 0;
+        end
+    end else begin
+        mem[ { line[3:0], fcnt } ] <= buf_data[ 32*fcnt +: 32 ];
+        fcnt <= fcnt + 3'd1;
+        if( fcnt == 3'd7 ) begin
+            tags[ line[3:0] ]  <= line[14:4];
+            valid[ line[3:0] ] <= 1;
+            filling <= 0;
+            busy    <= 0;
+        end
+    end
+    if( rst ) begin
+        valid   <= 0;
+        pf_pend <= 0;
+    end
+end
+endmodule
+
+// HyperRAM scheduler (hr_clk domain). One Avalon master shared by:
+//   - line-frame buffer: commands from or_lfb_bridge, 128-word bursts,
+//     reads have a deadline (display line, H blank) -> highest priority
+//   - PCM samples: 8-word read bursts (req/ack toggle)
+//   - sprites:     32-word read bursts (req/ack toggle)
+// For the two caches, the low byte of each word is one ROM byte.
+// A pending cache request is always served, also after hr_rst.
+module or_hr_sched(
+    input              hr_clk,
+    input              hr_rst,
+    // client 0: PCM
+    input              req0,
+    input      [ 31:0] addr0,
+    output reg         ack0 = 0,
+    output reg [ 63:0] buf0 = 0,
+    // client 1: sprites
+    input              req1,
+    input      [ 31:0] addr1,
+    output reg         ack1 = 0,
+    output reg [255:0] buf1 = 0,
+    // client 2: line-frame buffer (from or_lfb_bridge, hr_clk side)
+    input              lf_cmd_valid,
+    input              lf_cmd_we,
+    input      [ 31:0] lf_cmd_addr,
+    output             lf_cmd_pop,
+    input      [  8:0] lf_wr_level,     // words waiting in the write FIFO
+    input      [ 17:0] lf_wr_data,      // { be[1:0], data[15:0] }
+    output             lf_wr_pop,
+    output     [ 15:0] lf_rd_data,
+    output             lf_rd_push,
+    // Avalon master
+    output reg         hr_read = 0,
+    output reg         hr_write = 0,
+    output reg [ 31:0] hr_address = 0,
+    output reg [  7:0] hr_burstcount = 0,
+    output     [ 15:0] hr_writedata,
+    output     [  1:0] hr_byteenable,
+    input      [ 15:0] hr_readdata,
+    input              hr_readdatavalid,
+    input              hr_waitrequest
+);
+localparam [1:0] C_PCM=0, C_OBJ=1, C_LFR=2, C_LFW=3;
+(* ASYNC_REG = "TRUE" *) reg [1:0] req0_s = 0, req1_s = 0;
+reg        busy = 0;            // a burst is running
+reg  [1:0] who  = 0;
+reg  [7:0] cnt  = 0;            // beats done
+wire       pend0 = req0_s[1] != ack0;
+wire       pend1 = req1_s[1] != ack1;
+wire       lf_rd_go = lf_cmd_valid && !lf_cmd_we;
+wire       lf_wr_go = lf_cmd_valid &&  lf_cmd_we && lf_wr_level >= 9'd128;
+
+assign lf_cmd_pop    = !busy && !hr_rst && (lf_rd_go || (!pend0 && !pend1 && lf_wr_go));
+assign hr_writedata  = lf_wr_data[15:0];
+assign hr_byteenable = hr_write ? lf_wr_data[17:16] : 2'b11;
+assign lf_wr_pop     = hr_write && !hr_waitrequest;
+assign lf_rd_data    = hr_readdata;
+assign lf_rd_push    = busy && who == C_LFR && hr_readdatavalid;
+
+always @(posedge hr_clk) begin
+    req0_s <= { req0_s[0], req0 };
+    req1_s <= { req1_s[0], req1 };
+    if( hr_rst ) begin
+        hr_read  <= 0;
+        hr_write <= 0;
+        busy     <= 0;
+    end else if( !busy ) begin
+        cnt <= 0;
+        if( lf_rd_go ) begin                                    // frame buffer read
+            who <= C_LFR; busy <= 1; hr_read <= 1;
+            hr_address <= lf_cmd_addr; hr_burstcount <= 8'd128;
+        end else if( pend0 ) begin                              // PCM
+            who <= C_PCM; busy <= 1; hr_read <= 1;
+            hr_address <= addr0; hr_burstcount <= 8'd8;
+        end else if( pend1 ) begin                              // sprites
+            who <= C_OBJ; busy <= 1; hr_read <= 1;
+            hr_address <= addr1; hr_burstcount <= 8'd32;
+        end else if( lf_wr_go ) begin                           // frame buffer write
+            who <= C_LFW; busy <= 1; hr_write <= 1;
+            hr_address <= lf_cmd_addr; hr_burstcount <= 8'd128;
+        end
+    end else begin
+        if( hr_read && !hr_waitrequest ) hr_read <= 0;
+        case( who )
+            C_PCM: if( hr_readdatavalid ) begin
+                buf0[ 8*cnt[2:0] +: 8 ] <= hr_readdata[7:0];
+                cnt <= cnt + 8'd1;
+                if( cnt == 8'd7 ) begin busy <= 0; ack0 <= req0_s[1]; end
+            end
+            C_OBJ: if( hr_readdatavalid ) begin
+                buf1[ 8*cnt[4:0] +: 8 ] <= hr_readdata[7:0];
+                cnt <= cnt + 8'd1;
+                if( cnt == 8'd31 ) begin busy <= 0; ack1 <= req1_s[1]; end
+            end
+            C_LFR: if( hr_readdatavalid ) begin
+                cnt <= cnt + 8'd1;
+                if( cnt == 8'd127 ) busy <= 0;
+            end
+            C_LFW: if( !hr_waitrequest ) begin
+                cnt <= cnt + 8'd1;
+                if( cnt == 8'd127 ) begin busy <= 0; hr_write <= 0; end
+            end
+        endcase
+    end
+end
+endmodule
+
+// Bridge between jtframe_lfbuf_ddr's DDR port (core clock) and or_hr_sched.
+// The controller issues 128-word bursts: one-cycle reads, or writes that
+// hold ddram_we for 512 words in a row. Each 128-word write burst becomes
+// one command; its data goes through a write FIFO. Read data comes back
+// through a read FIFO and is presented with ddram_dout_ready.
+module or_lfb_bridge #(parameter [31:0] BASE = 32'h0036_0000) (
+    input              clk,
+    input              rst,
+    input              ddram_rd,
+    input              ddram_we,
+    input      [ 17:0] ddram_addr,      // word address in the frame buffer
+    input      [ 15:0] ddram_din,
+    input      [  1:0] ddram_be,
+    output             ddram_busy,
+    output     [ 15:0] ddram_dout,
+    output             ddram_dout_ready,
+    // hr_clk side
+    input              hr_clk,
+    input              hr_rst,
+    output             lf_cmd_valid,
+    output             lf_cmd_we,
+    output     [ 31:0] lf_cmd_addr,
+    input              lf_cmd_pop,
+    output     [  8:0] lf_wr_level,
+    output     [ 17:0] lf_wr_data,
+    input              lf_wr_pop,
+    input      [ 15:0] lf_rd_data,
+    input              lf_rd_push
+);
+wire        cmd_full, wr_afull, rd_empty, cmd_empty;
+wire [ 8:0] wr_wlevel;
+reg  [ 6:0] beat = 0;
+wire [18:0] cmd_out;
+wire        wr_acc = ddram_we && !ddram_busy;
+wire        rd_acc = ddram_rd && !ddram_busy;
+
+// Busy only throttles the side that is active, so read data is never held
+// back by a write FIFO that is still draining.
+assign wr_afull   = wr_wlevel >= 9'd240;
+assign ddram_busy = (ddram_we && (wr_afull || (beat == 0 && cmd_full))) ||
+                    (ddram_rd && cmd_full);
+
+always @(posedge clk) begin
+    if( rst ) beat <= 0;
+    else if( wr_acc ) beat <= beat + 7'd1;
+end
+
+or_afifo #(.DW(19),.AW(3)) u_cmd(
+    .wclk   ( clk       ),
+    .wrst   ( rst       ),
+    .we     ( rd_acc || (wr_acc && beat == 0) ),
+    .wdata  ( { ddram_we, ddram_addr } ),
+    .wfull  ( cmd_full  ),
+    .wlevel (           ),
+    .rclk   ( hr_clk    ),
+    .rrst   ( hr_rst    ),
+    .re     ( lf_cmd_pop ),
+    .rdata  ( cmd_out   ),
+    .rempty ( cmd_empty ),
+    .rlevel (           )
+);
+assign lf_cmd_valid = !cmd_empty;
+assign lf_cmd_we    = cmd_out[18];
+assign lf_cmd_addr  = BASE + { 14'd0, cmd_out[17:0] };
+
+or_afifo #(.DW(18),.AW(8)) u_wr(
+    .wclk   ( clk       ),
+    .wrst   ( rst       ),
+    .we     ( wr_acc    ),
+    .wdata  ( { ddram_be, ddram_din } ),
+    .wfull  (           ),
+    .wlevel ( wr_wlevel ),
+    .rclk   ( hr_clk    ),
+    .rrst   ( hr_rst    ),
+    .re     ( lf_wr_pop ),
+    .rdata  ( lf_wr_data ),
+    .rempty (           ),
+    .rlevel ( lf_wr_level )
+);
+
+or_afifo #(.DW(16),.AW(8)) u_rd(
+    .wclk   ( hr_clk    ),
+    .wrst   ( hr_rst    ),
+    .we     ( lf_rd_push ),
+    .wdata  ( lf_rd_data ),
+    .wfull  (           ),
+    .wlevel (           ),
+    .rclk   ( clk       ),
+    .rrst   ( rst       ),
+    .re     ( ddram_dout_ready ),
+    .rdata  ( ddram_dout ),
+    .rempty ( rd_empty  ),
+    .rlevel (           )
+);
+assign ddram_dout_ready = !rd_empty && !ddram_busy;
+endmodule
+
+// Dual-clock FIFO, Gray-coded pointers, first-word-fall-through.
+// Depth 2**AW. wlevel / rlevel are conservative fill levels on each side.
+module or_afifo #(parameter DW=16, AW=8) (
+    input               wclk,
+    input               wrst,
+    input               we,
+    input      [DW-1:0] wdata,
+    output              wfull,
+    output     [AW:0]   wlevel,
+    input               rclk,
+    input               rrst,
+    input               re,
+    output     [DW-1:0] rdata,
+    output              rempty,
+    output     [AW:0]   rlevel
+);
+reg  [DW-1:0] mem[0:(2**AW)-1];
+reg  [AW:0]   wbin = 0, wgray = 0, rbin = 0, rgray = 0;
+(* ASYNC_REG = "TRUE" *) reg [AW:0] rgray_w1 = 0, rgray_w2 = 0;
+(* ASYNC_REG = "TRUE" *) reg [AW:0] wgray_r1 = 0, wgray_r2 = 0;
+
+function [AW:0] g2b( input [AW:0] g );
+    integer i;
+    begin
+        g2b[AW] = g[AW];
+        for( i=AW-1; i>=0; i=i-1 ) g2b[i] = g2b[i+1] ^ g[i];
+    end
+endfunction
+
+wire [AW:0] rbin_w = g2b(rgray_w2);
+wire [AW:0] wbin_r = g2b(wgray_r2);
+assign wlevel = wbin - rbin_w;
+assign wfull  = wlevel[AW];
+assign rlevel = wbin_r - rbin;
+assign rempty = rlevel == 0;
+assign rdata  = mem[ rbin[AW-1:0] ];
+
+wire [AW:0] wbin_nx = wbin + 1'd1;
+always @(posedge wclk) begin
+    rgray_w1 <= rgray; rgray_w2 <= rgray_w1;
+    if( wrst ) begin
+        wbin <= 0; wgray <= 0;
+    end else if( we && !wfull ) begin
+        mem[ wbin[AW-1:0] ] <= wdata;
+        wbin  <= wbin_nx;
+        wgray <= wbin_nx ^ (wbin_nx >> 1);
+    end
+end
+
+wire [AW:0] rbin_nx = rbin + 1'd1;
+always @(posedge rclk) begin
+    wgray_r1 <= wgray; wgray_r2 <= wgray_r1;
+    if( rrst ) begin
+        rbin <= 0; rgray <= 0;
+    end else if( re && !rempty ) begin
+        rbin  <= rbin_nx;
+        rgray <= rbin_nx ^ (rbin_nx >> 1);
     end
 end
 endmodule

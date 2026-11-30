@@ -42,12 +42,15 @@ entity main is
       dn_wr_i                 : in  std_logic;
       dn_wait_o               : out std_logic;
 
-      -- HyperRAM (hr_clk domain): Sega PCM samples, read only
+      -- HyperRAM (hr_clk domain): PCM samples, sprites, sprite frame buffer
       hr_clk_i                : in  std_logic;
       hr_rst_i                : in  std_logic;
       hr_read_o               : out std_logic;
+      hr_write_o              : out std_logic;
       hr_address_o            : out std_logic_vector(31 downto 0);
       hr_burstcount_o         : out std_logic_vector(7 downto 0);
+      hr_writedata_o          : out std_logic_vector(15 downto 0);
+      hr_byteenable_o         : out std_logic_vector(1 downto 0);
       hr_readdata_i           : in  std_logic_vector(15 downto 0);
       hr_readdatavalid_i      : in  std_logic;
       hr_waitrequest_i        : in  std_logic;
@@ -117,8 +120,11 @@ architecture synthesis of main is
          hr_clk               : in  std_logic;
          hr_rst               : in  std_logic;
          hr_read              : out std_logic;
+         hr_write             : out std_logic;
          hr_address           : out std_logic_vector(31 downto 0);
          hr_burstcount        : out std_logic_vector(7 downto 0);
+         hr_writedata         : out std_logic_vector(15 downto 0);
+         hr_byteenable        : out std_logic_vector(1 downto 0);
          hr_readdata          : in  std_logic_vector(15 downto 0);
          hr_readdatavalid     : in  std_logic;
          hr_waitrequest       : in  std_logic;
@@ -329,8 +335,11 @@ begin
          hr_clk               => hr_clk_i,
          hr_rst               => hr_rst_i,
          hr_read              => hr_read_o,
+         hr_write             => hr_write_o,
          hr_address           => hr_address_o,
          hr_burstcount        => hr_burstcount_o,
+         hr_writedata         => hr_writedata_o,
+         hr_byteenable        => hr_byteenable_o,
          hr_readdata          => hr_readdata_i,
          hr_readdatavalid     => hr_readdatavalid_i,
          hr_waitrequest       => hr_waitrequest_i,
