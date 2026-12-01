@@ -126,7 +126,7 @@ The expected files, with the gear patch applied, are:
 | `outrun_sprites.rom` | 1048576 | `14827157` | Sprites |
 | `outrun_road0.rom` | 32768 | `C79BD716` | Road graphics |
 | `outrun_road1.rom` | 32768 | `C79BD716` | Road graphics |
-| `orcfg` | 99 | — | On-screen menu settings |
+| `orcfg` | 107 | — | On-screen menu settings |
 
 Without the gear patch, `outrun_main.rom` has CRC32 `0FB71D67`; the other files are unchanged.
 
@@ -198,7 +198,10 @@ The keyboard works in every steering mode. The Steering menu also offers these o
 The **Paddle & mouse** menu sets:
 
 - **Paddle type**: Commodore (470 kΩ, default) or Atari CX30 (1 MΩ). The two paddles are wired the same but use different potentiometers, so the core cannot tell them apart; pick the one you have. With Commodore selected, only about a third of an Atari paddle's rotation does anything. In Atari mode the core measures the paddle twice as long and halves the result, which doubles the usable part of the rotation. This measurement comes from the C64 core for MEGA65 (MJoergen/C64MEGA65 issue #193).
+- **Paddle sensitivity**: how much of the paddle's turn reaches full lock. Low uses the whole turn, Medium three quarters, High half and Very high three eighths.
 - **Mouse sensitivity**: Very low to Very high. This sets how far you move the mouse to reach full lock. The gear-stick distance scales the same way.
+
+**Flip joystick ports** (main menu) swaps port 1 and port 2 for joysticks, paddles and the mouse, as in the C64 core. For example, a paddle in port 1 then works as the port 2 paddle.
 
 **Gear: toggle** (main menu) makes each press of the gear button switch gears, instead of holding it for low gear. It is ignored in mouse mode, where the mouse movement sets the gear. **Gear indicator** shows the current gear on screen; it needs the gear patch, which the conversion scripts apply by default.
 
