@@ -212,7 +212,7 @@ END_OF_ROM      .DW 0
 ; You need to deduct MENU_HEAP_SIZE from the actual heap size below.
 ; Example: If your HEAP_SIZE would be 30208, then you write 30208-1664=28544
 ; instead, but when doing the sanity check calculations, you use 30208
-MENU_HEAP_SIZE  .EQU 1664
+MENU_HEAP_SIZE  .EQU 2304
 
 #ifndef RELEASE
 
@@ -220,14 +220,14 @@ MENU_HEAP_SIZE  .EQU 1664
 ; this needs to be the last variable before the monitor variables as it is
 ; only defined as "BLOCK 1" to avoid a large amount of null-values in
 ; the ROM file
-HEAP_SIZE       .EQU 5504                       ; 7168 - 1664 = 5504
+HEAP_SIZE       .EQU 4864                       ; 7168 - 2304 = 4864
 HEAP            .BLOCK 1
 
 ; in RELEASE mode: 28k of heap which leads to a better user experience when
 ; it comes to folders with a lot of files
 #else
 
-HEAP_SIZE       .EQU 28544                      ; 30208 - 1664 = 28544
+HEAP_SIZE       .EQU 27392                      ; 29696 - 2304 = 27392
 HEAP            .BLOCK 1
  
 ; The monitor variables use 22 words, round to 32 for being safe and subtract

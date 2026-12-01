@@ -49,6 +49,13 @@ add(" POT button polarity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
 line()
 add(" High active", "OPTM_G_POTPOL + OPTM_G_STDSEL", "C_MENU_POTPOL_HIGH")
 add(" Low active",  "OPTM_G_POTPOL", "C_MENU_POTPOL_LOW")
+add(" Swap POT X and Y", "OPTM_G_POTSWAP + OPTM_G_SINGLESEL", "C_MENU_POT_SWAP")
+line(); back()
+add(" Paddle & mouse", "OPTM_G_SUBMENU")
+add(" Paddle type", "OPTM_G_HEADLINE")
+line()
+add(" Commodore",  "OPTM_G_PADTYPE + OPTM_G_STDSEL", "C_MENU_PADDLE_C64")
+add(" Atari CX30", "OPTM_G_PADTYPE", "C_MENU_PADDLE_ATARI")
 line()
 add(" Mouse sensitivity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
 line()
@@ -98,7 +105,7 @@ line()
 add(" Close Menu", "OPTM_G_CLOSE")
 
 GROUPS = ["CRT", "HDMI", "VGA_MODES", "AUDIO", "STEER", "POTPOL", "COIN", "CAB",
-          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS"]
+          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS", "POTSWAP", "PADTYPE"]
 
 # ---- checks against globals.vhd
 g = open(globals_vhd).read()
