@@ -180,6 +180,7 @@ architecture synthesis of main is
    signal mouse_lim           : integer range 0 to C_MOUSE_MAXCNT;
    signal mouse_glim          : integer range 0 to C_MOUSE_MAXGEAR;
    signal mouse_steer         : integer range -C_MOUSE_LOCK to C_MOUSE_LOCK;
+   signal paddle_steer        : integer range -C_MOUSE_LOCK to C_MOUSE_LOCK;
    signal mouse_vq            : std_logic_vector(1 downto 0) := "11";
    signal mouse_vpos          : integer range -C_MOUSE_MAXGEAR to C_MOUSE_MAXGEAR := 0;
    signal mouse_gear_n        : std_logic := '0';   -- '0' = low gear
@@ -213,6 +214,8 @@ architecture synthesis of main is
    -- Video
    signal pxl_cen             : std_logic;
    signal pxl2_cen            : std_logic;
+   signal ovl_div             : std_logic := '0';
+   signal vga_15khz           : std_logic;
    signal red5                : std_logic_vector(4 downto 0);
    signal green5              : std_logic_vector(4 downto 0);
    signal blue5               : std_logic_vector(4 downto 0);
@@ -284,6 +287,29 @@ begin
    -- Scale the count to the wheel range (+/-C_MOUSE_LOCK). Clamped, because
    -- right after the sensitivity is raised mouse_pos can be above the new
    -- limit for one clock.
+   -- Paddle steering. The paddle reads 0..255 over its turn, centre 128.
+   -- Full lock is +/-C_MOUSE_LOCK (96, the range Out Run's wheel ADC uses).
+   -- "Paddle sensitivity" sets how much of the turn reaches full lock:
+   --   Low x3/4 (the whole turn), Medium x1 (3/4 of the turn, as before),
+   --   High x3/2 (1/2 of the turn), Very high x2 (3/8 of the turn).
+   p_paddle_steer : process(all)
+      variable c : integer range -128 to 127;
+      variable v : integer range -256 to 254;
+   begin
+      c := to_integer(signed(pot2_x_i xor x"80"));
+      if    osm_control_i(C_MENU_PSENS_LOW)   = '1' then v := c - c / 4;
+      elsif osm_control_i(C_MENU_PSENS_HIGH)  = '1' then v := c + c / 2;
+      elsif osm_control_i(C_MENU_PSENS_VHIGH) = '1' then v := c * 2;
+      else                                               v := c;
+      end if;
+      if v > C_MOUSE_LOCK then
+         v := C_MOUSE_LOCK;
+      elsif v < -C_MOUSE_LOCK then
+         v := -C_MOUSE_LOCK;
+      end if;
+      paddle_steer <= v;
+   end process p_paddle_steer;
+
    p_mouse_steer : process(all)
       variable v : integer range -4 * C_MOUSE_MAXCNT to 4 * C_MOUSE_MAXCNT;
    begin
@@ -395,7 +421,7 @@ begin
 
    -- Analog wheel: the core reads joyana_l1[7:0] xor 0x80, so centre = 0.
    -- Digital left/right override it with full lock.
-   joyana_l1 <= x"00" & (pot2_x_i xor x"80")                         when steer_paddle = '1' else
+   joyana_l1 <= x"00" & std_logic_vector(to_signed(paddle_steer, 8))      when steer_paddle = '1' else
                 x"00" & std_logic_vector(to_signed(mouse_steer, 8))        when steer_mouse  = '1' else
                 (others => '0');
 
@@ -518,7 +544,24 @@ begin
    ----------------------------------------------------------------------------------
 
    video_ce_o      <= pxl_cen;
-   video_ce_ovl_o  <= pxl2_cen;                         -- OSM is VGA_DX = 2 x 320
+   -- OSM pixel enable for the analog (VGA) output. The OSM counts its x
+   -- position in pulses of this enable while DE is high (vga_recover_counters),
+   -- so it must tick 640 times (VGA_DX) per visible line of the VGA signal:
+   --   * Standard VGA (scandoubler on): a line lasts half as long, so it needs
+   --     4 x pxl_cen = clk/2. With pxl2_cen the OSM saw only 320 pixels and
+   --     drew everything twice as wide (seen on a VGA monitor, Dec 2026).
+   --   * 15 kHz modes (no scandoubler): 2 x pxl_cen = pxl2_cen.
+   -- HDMI has its own OSM clocking and is not affected.
+   vga_15khz <= osm_control_i(C_MENU_VGA_15KHZHSVS) or osm_control_i(C_MENU_VGA_15KHZCS);
+
+   p_ovl_div : process(clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         ovl_div <= not ovl_div;
+      end if;
+   end process p_ovl_div;
+
+   video_ce_ovl_o  <= pxl2_cen when vga_15khz = '1' else ovl_div;
 
    video_red_o     <= red5   & red5(4 downto 2);
    video_green_o   <= green5 & green5(4 downto 2);

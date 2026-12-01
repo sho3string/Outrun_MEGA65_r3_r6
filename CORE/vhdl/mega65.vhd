@@ -424,12 +424,15 @@ begin
    qnice_ascal_triplebuf_o    <= '0';
 
    -- Flip joystick ports (i.e. the joystick in port 2 is used as joystick 1 and vice versa)
-   qnice_flip_joyports_o      <= '0';
+   qnice_flip_joyports_o      <= qnice_osm_control_i(C_MENU_FLIP_JOYS);
 
    -- Paddle type: the framework measures Atari CX30 paddles (1 MOhm) twice as
    -- long and halves the result (mouse_input.vhdl, from the C64 core, issue #193).
-   -- Out Run only reads a paddle in port 2.
-   qnice_paddle_atari_o       <= qnice_osm_control_i(C_MENU_PADDLE_ATARI) & '0';
+   -- Out Run only reads a paddle in port 2. The bits are the physical ports
+   -- (bit 0 = port 1), so with "Flip joystick ports" the paddle Out Run reads
+   -- as port 2 is the one physically in port 1.
+   qnice_paddle_atari_o       <= '0' & qnice_osm_control_i(C_MENU_PADDLE_ATARI) when qnice_osm_control_i(C_MENU_FLIP_JOYS) = '1' else
+                                 qnice_osm_control_i(C_MENU_PADDLE_ATARI) & '0';
 
    ---------------------------------------------------------------------------------------------
    -- Core specific device handling (QNICE clock domain)

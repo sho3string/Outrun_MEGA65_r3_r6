@@ -65,6 +65,7 @@ add(" Medium",    "OPTM_G_MSENS + OPTM_G_STDSEL", "C_MENU_MSENS_MED")
 add(" High",      "OPTM_G_MSENS", "C_MENU_MSENS_HIGH")
 add(" Very high", "OPTM_G_MSENS", "C_MENU_MSENS_VHIGH")
 line(); back()
+add(" Flip joystick ports", "OPTM_G_FLIPJOY + OPTM_G_SINGLESEL", "C_MENU_FLIP_JOYS")
 add(" Coin A: %s", "OPTM_G_SUBMENU")
 add(" Coin A", "OPTM_G_HEADLINE")
 line()
@@ -105,7 +106,7 @@ line()
 add(" Close Menu", "OPTM_G_CLOSE")
 
 GROUPS = ["CRT", "HDMI", "VGA_MODES", "AUDIO", "STEER", "POTPOL", "COIN", "CAB",
-          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS", "POTSWAP", "PADTYPE"]
+          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS", "POTSWAP", "PADTYPE", "FLIPJOY"]
 
 # ---- checks against globals.vhd
 g = open(globals_vhd).read()
