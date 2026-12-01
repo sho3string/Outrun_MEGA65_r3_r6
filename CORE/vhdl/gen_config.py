@@ -43,11 +43,20 @@ add(" Steering", "OPTM_G_HEADLINE")
 line()
 add(" Joystick", "OPTM_G_STEER + OPTM_G_STDSEL", "C_MENU_STEER_JOY")
 add(" Paddle (port 2)", "OPTM_G_STEER", "C_MENU_STEER_PADDLE")
+add(" Mouse (port 1)", "OPTM_G_STEER", "C_MENU_STEER_MOUSE")
 line()
 add(" POT button polarity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
 line()
 add(" High active", "OPTM_G_POTPOL + OPTM_G_STDSEL", "C_MENU_POTPOL_HIGH")
 add(" Low active",  "OPTM_G_POTPOL", "C_MENU_POTPOL_LOW")
+line()
+add(" Mouse sensitivity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
+line()
+add(" Very low",  "OPTM_G_MSENS", "C_MENU_MSENS_VLOW")
+add(" Low",       "OPTM_G_MSENS", "C_MENU_MSENS_LOW")
+add(" Medium",    "OPTM_G_MSENS + OPTM_G_STDSEL", "C_MENU_MSENS_MED")
+add(" High",      "OPTM_G_MSENS", "C_MENU_MSENS_HIGH")
+add(" Very high", "OPTM_G_MSENS", "C_MENU_MSENS_VHIGH")
 line(); back()
 add(" Coin A: %s", "OPTM_G_SUBMENU")
 add(" Coin A", "OPTM_G_HEADLINE")
@@ -89,10 +98,20 @@ line()
 add(" Close Menu", "OPTM_G_CLOSE")
 
 GROUPS = ["CRT", "HDMI", "VGA_MODES", "AUDIO", "STEER", "POTPOL", "COIN", "CAB",
-          "DIFF", "TIME", "DEMO", "GEART", "GEARI"]
+          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS"]
 
 # ---- checks against globals.vhd
 g = open(globals_vhd).read()
+if "--renumber" in sys.argv:
+    # rewrite the values of the C_MENU_* constants to their menu position
+    pos = {c: i for i, (_, _, c) in enumerate(M) if c}
+    def fix(m):
+        name = m.group(2)
+        if name not in pos:
+            return m.group(0)
+        return f"{m.group(1)}{pos[name]}"
+    g = re.sub(r"(constant\s+(C_MENU_\w+)\s*:\s*natural\s*:=\s*)\d+", fix, g)
+    open(globals_vhd, "w").write(g)
 consts = {k: int(v) for k, v in re.findall(r"constant\s+(C_MENU_\w+)\s*:\s*natural\s*:=\s*(\d+)", g)}
 errs = []
 for i, (t, grp, c) in enumerate(M):

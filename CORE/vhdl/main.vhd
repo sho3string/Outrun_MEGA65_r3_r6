@@ -162,10 +162,34 @@ architecture synthesis of main is
 
    signal reset               : std_logic;
 
+   -- Mouse steering. The wheel ADC range Out Run uses is about +/-96 around
+   -- the centre. "Mouse sensitivity" sets how many mouse counts that takes:
+   --   Very low 384, Low 192, Medium 96, High 48, Very high 24
+   -- (at ~200 counts per inch: 2", 1", 1/2", 1/4", 1/8" from centre to lock).
+   -- The gear stick travel scales the same way: 128, 64, 32, 16, 8 counts.
+   constant C_MOUSE_LOCK      : natural := 96;       -- wheel value at full lock
+   constant C_MOUSE_MAXCNT    : natural := 4 * C_MOUSE_LOCK;
+   constant C_MOUSE_GEAR      : natural := 32;       -- gear travel at Medium
+   constant C_MOUSE_MAXGEAR   : natural := 4 * C_MOUSE_GEAR;
+
    -- Controls
    signal steer_paddle        : std_logic;
+   signal steer_mouse         : std_logic;
+   signal mouse_q             : std_logic_vector(1 downto 0) := "11";
+   signal mouse_pos           : integer range -C_MOUSE_MAXCNT to C_MOUSE_MAXCNT := 0;
+   signal mouse_lim           : integer range 0 to C_MOUSE_MAXCNT;
+   signal mouse_glim          : integer range 0 to C_MOUSE_MAXGEAR;
+   signal mouse_steer         : integer range -C_MOUSE_LOCK to C_MOUSE_LOCK;
+   signal mouse_vq            : std_logic_vector(1 downto 0) := "11";
+   signal mouse_vpos          : integer range -C_MOUSE_MAXGEAR to C_MOUSE_MAXGEAR := 0;
+   signal mouse_gear_n        : std_logic := '0';   -- '0' = low gear
+   signal joy1_dir_n          : std_logic_vector(3 downto 0);
    signal potx_btn_n          : std_logic;
    signal poty_btn_n          : std_logic;
+   signal pot_a_n             : std_logic;   -- POT X, or POT Y when swapped
+   signal pot_b_n             : std_logic;   -- POT Y, or POT X when swapped
+   signal btn_brake_n         : std_logic;
+   signal btn_gear_n          : std_logic;
    signal joystick1           : std_logic_vector(7 downto 0);
    signal joyana_l1           : std_logic_vector(15 downto 0);
    signal cab_1p              : std_logic_vector(1 downto 0);
@@ -225,27 +249,155 @@ begin
    --   Fire = gas, POT X button = brake, POT Y button = gear.
    -- Steering "Paddle (port 2)": the paddle's POT X steers, its two buttons
    --   (joystick 2 left/right lines) are gas and brake. Port 1 still works.
+   -- Steering "Mouse (port 1)": an Amiga mouse in port 1 steers with its
+   --   horizontal movement. Left button = gas (fire line), right button =
+   --   brake (POT Y). Gear works like a gear stick: push the mouse forward for
+   --   high gear, pull it back for low gear ("Gear: toggle" is ignored in this
+   --   mode; C still selects low gear while held). The port's direction lines
+   --   carry the quadrature signals, so they are not used as a joystick.
    -- Keyboard always works: cursors, Z gas, X brake, C gear.
    ----------------------------------------------------------------------------------
 
    steer_paddle <= osm_control_i(C_MENU_STEER_PADDLE);
+   steer_mouse  <= osm_control_i(C_MENU_STEER_MOUSE);
+
+   -- Amiga mouse, horizontal: H = pin 2 (down line), HQ = pin 4 (right
+   -- line). One Gray-code step = one count. The pair is taken as HQ & H so
+   -- that moving right counts up (checked on hardware). The lines come
+   -- through the M2M joystick debouncer (1 ms), which is fine up to about
+   -- 2000 counts/s, far more than steering needs.
+   -- The position saturates at full lock, so moving back always re-centres
+   -- from where you stopped.
+
+   -- Travel to full lock / gear travel, from "Mouse sensitivity"
+   mouse_lim  <= 4 * C_MOUSE_LOCK  when osm_control_i(C_MENU_MSENS_VLOW)  = '1' else
+                 2 * C_MOUSE_LOCK  when osm_control_i(C_MENU_MSENS_LOW)   = '1' else
+                 C_MOUSE_LOCK / 2  when osm_control_i(C_MENU_MSENS_HIGH)  = '1' else
+                 C_MOUSE_LOCK / 4  when osm_control_i(C_MENU_MSENS_VHIGH) = '1' else
+                 C_MOUSE_LOCK;
+   mouse_glim <= 4 * C_MOUSE_GEAR  when osm_control_i(C_MENU_MSENS_VLOW)  = '1' else
+                 2 * C_MOUSE_GEAR  when osm_control_i(C_MENU_MSENS_LOW)   = '1' else
+                 C_MOUSE_GEAR / 2  when osm_control_i(C_MENU_MSENS_HIGH)  = '1' else
+                 C_MOUSE_GEAR / 4  when osm_control_i(C_MENU_MSENS_VHIGH) = '1' else
+                 C_MOUSE_GEAR;
+
+   -- Scale the count to the wheel range (+/-C_MOUSE_LOCK). Clamped, because
+   -- right after the sensitivity is raised mouse_pos can be above the new
+   -- limit for one clock.
+   p_mouse_steer : process(all)
+      variable v : integer range -4 * C_MOUSE_MAXCNT to 4 * C_MOUSE_MAXCNT;
+   begin
+      if    osm_control_i(C_MENU_MSENS_VLOW)  = '1' then v := mouse_pos / 4;
+      elsif osm_control_i(C_MENU_MSENS_LOW)   = '1' then v := mouse_pos / 2;
+      elsif osm_control_i(C_MENU_MSENS_HIGH)  = '1' then v := mouse_pos * 2;
+      elsif osm_control_i(C_MENU_MSENS_VHIGH) = '1' then v := mouse_pos * 4;
+      else                                               v := mouse_pos;
+      end if;
+      if v > C_MOUSE_LOCK then
+         v := C_MOUSE_LOCK;
+      elsif v < -C_MOUSE_LOCK then
+         v := -C_MOUSE_LOCK;
+      end if;
+      mouse_steer <= v;
+   end process p_mouse_steer;
+
+   p_mouse : process(clk_main_i)
+      variable q_new : std_logic_vector(1 downto 0);
+   begin
+      if rising_edge(clk_main_i) then
+         q_new   := joy_1_right_n_i & joy_1_down_n_i;   -- HQ & H: right = positive (tested)
+         mouse_q <= q_new;
+         if steer_mouse = '0' or reset = '1' then
+            mouse_pos <= 0;
+         elsif mouse_pos > mouse_lim then                -- sensitivity was raised
+            mouse_pos <= mouse_lim;
+         elsif mouse_pos < -mouse_lim then
+            mouse_pos <= -mouse_lim;
+         elsif (q_new(1) xor mouse_q(1)) /= (q_new(0) xor mouse_q(0)) then  -- exactly one line changed
+            if (mouse_q(1) xor q_new(0)) = '1' then
+               if mouse_pos < mouse_lim then
+                  mouse_pos <= mouse_pos + 1;
+               end if;
+            else
+               if mouse_pos > -mouse_lim then
+                  mouse_pos <= mouse_pos - 1;
+               end if;
+            end if;
+         end if;
+      end if;
+   end process p_mouse;
+
+   -- Vertical: V = pin 1 (up line), VQ = pin 3 (left line). The position
+   -- saturates at +/-mouse_glim; reaching the forward end selects high gear,
+   -- reaching the back end low gear. In between the gear does not change, so
+   -- small vertical drift while steering does not shift.
+   p_mouse_gear : process(clk_main_i)
+      variable q_new : std_logic_vector(1 downto 0);
+   begin
+      if rising_edge(clk_main_i) then
+         q_new    := joy_1_up_n_i & joy_1_left_n_i;
+         mouse_vq <= q_new;
+         if steer_mouse = '0' or reset = '1' then
+            mouse_vpos   <= 0;
+            mouse_gear_n <= '0';            -- start in low gear
+         else
+            if mouse_vpos > mouse_glim then
+               mouse_vpos <= mouse_glim;
+            elsif mouse_vpos < -mouse_glim then
+               mouse_vpos <= -mouse_glim;
+            elsif (q_new(1) xor mouse_vq(1)) /= (q_new(0) xor mouse_vq(0)) then
+               if (mouse_vq(1) xor q_new(0)) = '1' then
+                  if mouse_vpos < mouse_glim then
+                     mouse_vpos <= mouse_vpos + 1;
+                  end if;
+               else
+                  if mouse_vpos > -mouse_glim then
+                     mouse_vpos <= mouse_vpos - 1;
+                  end if;
+               end if;
+            end if;
+            if mouse_vpos >= mouse_glim then
+               mouse_gear_n <= '1';         -- forward: high gear
+            elsif mouse_vpos <= -mouse_glim then
+               mouse_gear_n <= '0';         -- back: low gear
+            end if;
+         end if;
+      end if;
+   end process p_mouse_gear;
+
+   -- joystick port 1 directions (disabled while a mouse is plugged in there)
+   joy1_dir_n <= "1111" when steer_mouse = '1' else
+                 joy_1_up_n_i & joy_1_down_n_i & joy_1_left_n_i & joy_1_right_n_i;
 
    -- POT lines used as buttons (same scheme as the Oscar port)
    potx_btn_n <= '0' when steer_paddle = '0' and pot1_x_i(7) = osm_control_i(C_MENU_POTPOL_HIGH) else '1';
    poty_btn_n <= '0' when steer_paddle = '0' and pot1_y_i(7) = osm_control_i(C_MENU_POTPOL_HIGH) else '1';
 
-   joystick1(0) <= joy_1_right_n_i and keyboard_n(m65_horz_crsr);
-   joystick1(1) <= joy_1_left_n_i  and keyboard_n(m65_left_crsr);
-   joystick1(2) <= joy_1_down_n_i  and keyboard_n(m65_vert_crsr);
-   joystick1(3) <= joy_1_up_n_i    and keyboard_n(m65_up_crsr);
+   joystick1(0) <= joy1_dir_n(0)   and keyboard_n(m65_horz_crsr);
+   joystick1(1) <= joy1_dir_n(1)   and keyboard_n(m65_left_crsr);
+   joystick1(2) <= joy1_dir_n(2)   and keyboard_n(m65_vert_crsr);
+   joystick1(3) <= joy1_dir_n(3)   and keyboard_n(m65_up_crsr);
    joystick1(4) <= joy_1_fire_n_i  and keyboard_n(m65_z) and (joy_2_left_n_i  or not steer_paddle);
-   joystick1(5) <= potx_btn_n      and keyboard_n(m65_x) and (joy_2_right_n_i or not steer_paddle);
-   joystick1(6) <= poty_btn_n      and keyboard_n(m65_c);
+   -- Which POT button does what. Without "Swap POT X and Y":
+   --   joystick: POT X = brake, POT Y = gear
+   --   mouse:    right button (POT Y) = brake, POT X (no button on an Amiga
+   --             mouse) = gear
+   -- With the swap, the two functions change places in both modes.
+   pot_a_n     <= poty_btn_n when osm_control_i(C_MENU_POT_SWAP) = '1' else potx_btn_n;
+   pot_b_n     <= potx_btn_n when osm_control_i(C_MENU_POT_SWAP) = '1' else poty_btn_n;
+   btn_brake_n <= pot_b_n when steer_mouse = '1' else pot_a_n;
+   btn_gear_n  <= pot_a_n when steer_mouse = '1' else pot_b_n;
+
+   joystick1(5) <= btn_brake_n     and keyboard_n(m65_x) and (joy_2_right_n_i or not steer_paddle);
+   joystick1(6) <= btn_gear_n      and keyboard_n(m65_c)
+                                   and (mouse_gear_n or not steer_mouse);    -- mouse: gear stick
    joystick1(7) <= '1';                                  -- Nitro (Turbo Out Run only)
 
    -- Analog wheel: the core reads joyana_l1[7:0] xor 0x80, so centre = 0.
    -- Digital left/right override it with full lock.
-   joyana_l1 <= x"00" & (pot2_x_i xor x"80") when steer_paddle = '1' else (others => '0');
+   joyana_l1 <= x"00" & (pot2_x_i xor x"80")                         when steer_paddle = '1' else
+                x"00" & std_logic_vector(to_signed(mouse_steer, 8))        when steer_mouse  = '1' else
+                (others => '0');
 
    cab_1p(0) <= keyboard_n(m65_1);
    cab_1p(1) <= keyboard_n(m65_2);
@@ -289,7 +441,7 @@ begin
    -- bit 17: gear indicator 0 = on, 1 = off
    dipsw <= "11111111111111" &
             (not osm_control_i(C_MENU_GEAR_SHOW)) &
-            (not osm_control_i(C_MENU_GEAR_TOGGLE)) &
+            (not (osm_control_i(C_MENU_GEAR_TOGGLE) and not steer_mouse)) &
             dsw_b & dsw_a;
 
    ----------------------------------------------------------------------------------
