@@ -5,6 +5,8 @@
  * the frame bank is taken from the request, so a line finished just before
  * the frame swap still goes to the right frame. After writing and clearing
  * the bank, bank_free tells or_lfbuf_line that it can be used again.
+ * Also: the line-buffer address holds still while a write waits on
+ * ddram_busy (fb_addr / fb_cnt), so a stalled write keeps its data.
  */
 /* SPDX-FileCopyrightText: 2026 Jose Tejada Gomez
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -30,7 +32,7 @@ module or_lfbuf_ddr_ctrl #(parameter
     // data written to external memory
     input               frame,
     input               fb_blank,
-    output reg [HW-1:0] fb_addr,
+    output     [HW-1:0] fb_addr,   // line-buffer address (see fb_cnt below)
     input      [  15:0] fb_din,
     output reg          fb_clr,
     output reg          fb_done,
@@ -62,6 +64,7 @@ localparam [1:0] IDLE=0, READ=1, WRITE=2;
 localparam [15:0] LFBUF_CLR = `ifndef JTFRAME_LFBUF_CLR 0 `else `JTFRAME_LFBUF_CLR `endif ;
 
 reg           lhbl_l, do_wr, rd_wait, wfrm;
+reg  [HW-1:0] fb_cnt;
 reg  [   1:0] st;
 reg  [AW-1:0] act_addr;
 wire [HW-1:0] nx_rd_addr;
@@ -69,7 +72,14 @@ reg  [HW-1:0] hblen, hlim, hcnt, wr_addr;
 wire          fb_over, wr_over, fb_rd_bank, fb_wr_bank, ddram_keep_blank;
 reg  [VW-1:0] wr_v;
 
-assign fb_over    = &fb_addr;
+assign fb_over    = &fb_cnt;
+// The line buffer has a registered read, so fb_din is the word at the
+// previous address and fb_cnt runs one word ahead of wr_addr. While the
+// external memory holds a write back (ddram_busy), keep reading the word that
+// is being written: otherwise fb_din moves on to the next word during the
+// stall and that word gets written to the previous address (a one-pixel
+// glitch wherever a write burst had to wait; seen on hardware Dec 2026).
+assign fb_addr    = (st == WRITE && ddram_busy) ? wr_addr : fb_cnt;
 assign wr_over    = &wr_addr;
 assign scr_we     = st == READ && !ddram_busy && ddram_dout_ready && !rd_wait;
 assign ddram_clk  = clk;
@@ -124,7 +134,7 @@ always @( posedge clk ) begin
     if( rst ) begin
         ddram_we <= 0;
         ddram_rd <= 0;
-        fb_addr  <= 0;
+        fb_cnt  <= 0;
         wr_addr  <= 0;
         fb_clr   <= 0;
         fb_done  <= 0;
@@ -147,7 +157,7 @@ always @( posedge clk ) begin
         if( fb_clr ) begin
             // the line is cleared outside the state machine so a
             // read operation can happen independently
-            fb_addr <= fb_addr + 1'd1;
+            fb_cnt <= fb_cnt + 1'd1;
             if( fb_over ) begin
                 fb_clr    <= 0;
                 bank_free <= 1;     // written and cleared: or_lfbuf_line may reuse it
@@ -169,7 +179,7 @@ always @( posedge clk ) begin
                     do_wr    <= 0;
                 end else if( do_wr && !fb_clr &&
                     hcnt<hlim && lhbl ) begin // do not start too late so it doesn't run over H blanking
-                    fb_addr  <= 1;
+                    fb_cnt  <= 1;
                     wr_addr  <= 0;
                     act_addr <= { fb_wr_bank, wr_v, {HW{1'd0}}  };
                     ddram_we <= 1;
@@ -199,10 +209,10 @@ always @( posedge clk ) begin
                     act_addr[HW-1:7] <= act_addr[HW-1:7]+1'd1;
                 end
                 wr_addr <= wr_addr + 1'd1;
-                fb_addr <= fb_addr + 1'd1;
+                fb_cnt <= fb_cnt + 1'd1;
                 if( wr_over ) begin
                     ddram_we <= 0;
-                    fb_addr  <= 0;
+                    fb_cnt  <= 0;
                     fb_done  <= 1;
                     fb_clr   <= 1;
                     st       <= IDLE;
