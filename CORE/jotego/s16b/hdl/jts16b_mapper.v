@@ -274,7 +274,14 @@ end
 // DTACK generation
 wire [15:0] fave, fworst;
 
-assign dtack_wait = dtack_cyc==2'd3 ? 2'd0 : 2'd2 - dtack_cyc;
+// M2M port: no 315-5195 DTACK wait states, as in the jtcores versions before
+// a179f91e (2026-11-19, "add waitn DTACK wait states"). Those waits were
+// inferred from the schematic and not yet checked on an Out Run board; with
+// them the attract mode runs ~2% slower than MAME, the PCB and the released
+// MiSTer core (the high-score freeze arrives ~20 frames late).
+// Original line:
+// assign dtack_wait = dtack_cyc==2'd3 ? 2'd0 : 2'd2 - dtack_cyc;
+assign dtack_wait = 2'd0;
 
 jtframe_68kdtack_cen #(.W(8),.RECOVERY(1)) u_dtack(
     .rst        ( rst       ),
