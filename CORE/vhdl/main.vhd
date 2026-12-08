@@ -175,6 +175,7 @@ architecture synthesis of main is
    -- Controls
    signal steer_paddle        : std_logic;
    signal steer_mouse         : std_logic;
+   signal steer_1fire         : std_logic;
    signal mouse_q             : std_logic_vector(1 downto 0) := "11";
    signal mouse_pos           : integer range -C_MOUSE_MAXCNT to C_MOUSE_MAXCNT := 0;
    signal mouse_lim           : integer range 0 to C_MOUSE_MAXCNT;
@@ -258,11 +259,18 @@ begin
    --   high gear, pull it back for low gear ("Gear: toggle" is ignored in this
    --   mode; C still selects low gear while held). The port's direction lines
    --   carry the quadrature signals, so they are not used as a joystick.
+   -- Steering "Single fire": for one-button joysticks, as in the Amiga AGA
+   --   Out Run. Port 1 left/right steer, fire = gas, down = brake, up =
+   --   change gear. Gear always toggles in this mode (each push of up, C or
+   --   the POT Y button switches low/high), whatever "Gear: toggle" says.
+   --   The POT X/Y buttons keep working, so a second button on pin 9 is a
+   --   gear button.
    -- Keyboard always works: cursors, Z gas, X brake, C gear.
    ----------------------------------------------------------------------------------
 
    steer_paddle <= osm_control_i(C_MENU_STEER_PADDLE);
    steer_mouse  <= osm_control_i(C_MENU_STEER_MOUSE);
+   steer_1fire  <= osm_control_i(C_MENU_STEER_1FIRE);
 
    -- Amiga mouse, horizontal: H = pin 2 (down line), HQ = pin 4 (right
    -- line). One Gray-code step = one count. The pair is taken as HQ & H so
@@ -414,9 +422,11 @@ begin
    btn_brake_n <= pot_b_n when steer_mouse = '1' else pot_a_n;
    btn_gear_n  <= pot_a_n when steer_mouse = '1' else pot_b_n;
 
-   joystick1(5) <= btn_brake_n     and keyboard_n(m65_x) and (joy_2_right_n_i or not steer_paddle);
+   joystick1(5) <= btn_brake_n     and keyboard_n(m65_x) and (joy_2_right_n_i or not steer_paddle)
+                                   and (joy1_dir_n(2)   or not steer_1fire);    -- single fire: down
    joystick1(6) <= btn_gear_n      and keyboard_n(m65_c)
-                                   and (mouse_gear_n or not steer_mouse);    -- mouse: gear stick
+                                   and (mouse_gear_n    or not steer_mouse)     -- mouse: gear stick
+                                   and (joy1_dir_n(3)   or not steer_1fire);    -- single fire: up
    joystick1(7) <= '1';                                  -- Nitro (Turbo Out Run only)
 
    -- Analog wheel: the core reads joyana_l1[7:0] xor 0x80, so centre = 0.
@@ -464,10 +474,12 @@ begin
    dsw_b <= difficulty & time_adj & '1' & (not osm_control_i(C_MENU_DEMO_SOUNDS)) & cabinet;
 
    -- bit 16: gear button 0 = toggle, 1 = hold for low
+   --         (mouse: always hold, the mouse is a gear stick; single fire:
+   --         always toggle, up changes gear)
    -- bit 17: gear indicator 0 = on, 1 = off
    dipsw <= "11111111111111" &
             (not osm_control_i(C_MENU_GEAR_SHOW)) &
-            (not (osm_control_i(C_MENU_GEAR_TOGGLE) and not steer_mouse)) &
+            (not ((osm_control_i(C_MENU_GEAR_TOGGLE) and not steer_mouse) or steer_1fire)) &
             dsw_b & dsw_a;
 
    ----------------------------------------------------------------------------------

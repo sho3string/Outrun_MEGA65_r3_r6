@@ -39,60 +39,61 @@ constant C_MENU_IMPROVE_AUDIO : natural := 26;
 constant C_MENU_STEER_JOY     : natural := 31;   -- joystick port 1, digital
 constant C_MENU_STEER_PADDLE  : natural := 32;   -- paddle in port 2 (POT X), analog
 constant C_MENU_STEER_MOUSE   : natural := 33;   -- Amiga mouse in port 1, analog
+constant C_MENU_STEER_1FIRE   : natural := 34;   -- joystick port 1, single fire button (Amiga style)
 
 -- Polarity of the POT X / POT Y lines when used as extra buttons
-constant C_MENU_POTPOL_HIGH   : natural := 37;
-constant C_MENU_POTPOL_LOW    : natural := 38;
+constant C_MENU_POTPOL_HIGH   : natural := 38;
+constant C_MENU_POTPOL_LOW    : natural := 39;
 -- Flip joystick ports: port 1 and port 2 change places (joysticks, paddles,
 -- mouse); done by the M2M framework, as in the C64 core
-constant C_MENU_FLIP_JOYS     : natural := 64;
+constant C_MENU_FLIP_JOYS     : natural := 65;
 
 -- Paddle type (port 2): Commodore 470 kOhm or Atari CX30 1 MOhm potentiometers
-constant C_MENU_PADDLE_C64     : natural := 45;
-constant C_MENU_PADDLE_ATARI   : natural := 46;
+constant C_MENU_PADDLE_C64     : natural := 46;
+constant C_MENU_PADDLE_ATARI   : natural := 47;
 -- Paddle sensitivity: how much of the paddle's turn reaches full lock
-constant C_MENU_PSENS_LOW     : natural := 50;
-constant C_MENU_PSENS_MED     : natural := 51;
-constant C_MENU_PSENS_HIGH    : natural := 52;
-constant C_MENU_PSENS_VHIGH   : natural := 53;
-constant C_MENU_POT_SWAP      : natural := 39;    -- swap the POT X / POT Y button functions
+constant C_MENU_PSENS_LOW     : natural := 51;
+constant C_MENU_PSENS_MED     : natural := 52;
+constant C_MENU_PSENS_HIGH    : natural := 53;
+constant C_MENU_PSENS_VHIGH   : natural := 54;
+constant C_MENU_POT_SWAP      : natural := 40;    -- swap the POT X / POT Y button functions
 
 -- Mouse sensitivity (steering travel to full lock, and gear stick travel)
-constant C_MENU_MSENS_VLOW    : natural := 57;
-constant C_MENU_MSENS_LOW     : natural := 58;
-constant C_MENU_MSENS_MED     : natural := 59;
-constant C_MENU_MSENS_HIGH    : natural := 60;
-constant C_MENU_MSENS_VHIGH   : natural := 61;
+constant C_MENU_MSENS_VLOW    : natural := 58;
+constant C_MENU_MSENS_LOW     : natural := 59;
+constant C_MENU_MSENS_MED     : natural := 60;
+constant C_MENU_MSENS_HIGH    : natural := 61;
+constant C_MENU_MSENS_VHIGH   : natural := 62;
 
 -- Coin A (DIP SWA 1-4). "Free Play" also sets Coin B to 0
-constant C_MENU_COIN_1C1C     : natural := 68;
-constant C_MENU_COIN_1C2C     : natural := 69;
-constant C_MENU_COIN_1C3C     : natural := 70;
-constant C_MENU_COIN_2C1C     : natural := 71;
-constant C_MENU_COIN_3C1C     : natural := 72;
-constant C_MENU_COIN_FREE     : natural := 73;
+constant C_MENU_COIN_1C1C     : natural := 69;
+constant C_MENU_COIN_1C2C     : natural := 70;
+constant C_MENU_COIN_1C3C     : natural := 71;
+constant C_MENU_COIN_2C1C     : natural := 72;
+constant C_MENU_COIN_3C1C     : natural := 73;
+constant C_MENU_COIN_FREE     : natural := 74;
 
 -- Cabinet (DIP SWB 1-2)
-constant C_MENU_CAB_MINI      : natural := 79;
-constant C_MENU_CAB_COCKPIT   : natural := 80;
-constant C_MENU_CAB_MOVING    : natural := 81;
+constant C_MENU_CAB_MINI      : natural := 80;
+constant C_MENU_CAB_COCKPIT   : natural := 81;
+constant C_MENU_CAB_MOVING    : natural := 82;
 
 -- Difficulty (DIP SWB 7-8)
-constant C_MENU_DIFF_EASY     : natural := 87;
-constant C_MENU_DIFF_NORMAL   : natural := 88;
-constant C_MENU_DIFF_HARD     : natural := 89;
-constant C_MENU_DIFF_HARDEST  : natural := 90;
+constant C_MENU_DIFF_EASY     : natural := 88;
+constant C_MENU_DIFF_NORMAL   : natural := 89;
+constant C_MENU_DIFF_HARD     : natural := 90;
+constant C_MENU_DIFF_HARDEST  : natural := 91;
 
 -- Time adjust (DIP SWB 5-6)
-constant C_MENU_TIME_EASY     : natural := 96;
-constant C_MENU_TIME_NORMAL   : natural := 97;
-constant C_MENU_TIME_HARD     : natural := 98;
-constant C_MENU_TIME_HARDEST  : natural := 99;
+constant C_MENU_TIME_EASY     : natural := 97;
+constant C_MENU_TIME_NORMAL   : natural := 98;
+constant C_MENU_TIME_HARD     : natural := 99;
+constant C_MENU_TIME_HARDEST  : natural := 100;
 
 -- Single selects
-constant C_MENU_DEMO_SOUNDS   : natural := 102;   -- DIP SWB 3
-constant C_MENU_GEAR_TOGGLE   : natural := 103;   -- jtoutrun extra DIP bit 16
-constant C_MENU_GEAR_SHOW     : natural := 104;   -- jtoutrun extra DIP bit 17
+constant C_MENU_DEMO_SOUNDS   : natural := 103;   -- DIP SWB 3
+constant C_MENU_GEAR_TOGGLE   : natural := 104;   -- jtoutrun extra DIP bit 16
+constant C_MENU_GEAR_SHOW     : natural := 105;   -- jtoutrun extra DIP bit 17
 
 ----------------------------------------------------------------------------------------------------------
 -- QNICE Firmware

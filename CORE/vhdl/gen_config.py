@@ -44,6 +44,7 @@ line()
 add(" Joystick", "OPTM_G_STEER + OPTM_G_STDSEL", "C_MENU_STEER_JOY")
 add(" Paddle (port 2)", "OPTM_G_STEER", "C_MENU_STEER_PADDLE")
 add(" Mouse (port 1)", "OPTM_G_STEER", "C_MENU_STEER_MOUSE")
+add(" Single fire", "OPTM_G_STEER", "C_MENU_STEER_1FIRE")
 line()
 add(" POT button polarity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
 line()
@@ -56,6 +57,13 @@ add(" Paddle type", "OPTM_G_HEADLINE")
 line()
 add(" Commodore",  "OPTM_G_PADTYPE + OPTM_G_STDSEL", "C_MENU_PADDLE_C64")
 add(" Atari CX30", "OPTM_G_PADTYPE", "C_MENU_PADDLE_ATARI")
+line()
+add(" Paddle sensitivity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
+line()
+add(" Low (full turn)", "OPTM_G_PSENS", "C_MENU_PSENS_LOW")
+add(" Medium",          "OPTM_G_PSENS + OPTM_G_STDSEL", "C_MENU_PSENS_MED")
+add(" High",            "OPTM_G_PSENS", "C_MENU_PSENS_HIGH")
+add(" Very high",       "OPTM_G_PSENS", "C_MENU_PSENS_VHIGH")
 line()
 add(" Mouse sensitivity", "OPTM_G_TEXT + OPTM_G_HEADLINE")
 line()
@@ -106,7 +114,7 @@ line()
 add(" Close Menu", "OPTM_G_CLOSE")
 
 GROUPS = ["CRT", "HDMI", "VGA_MODES", "AUDIO", "STEER", "POTPOL", "COIN", "CAB",
-          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS", "POTSWAP", "PADTYPE", "FLIPJOY"]
+          "DIFF", "TIME", "DEMO", "GEART", "GEARI", "MSENS", "POTSWAP", "PADTYPE", "FLIPJOY", "PSENS"]
 
 # ---- checks against globals.vhd
 g = open(globals_vhd).read()

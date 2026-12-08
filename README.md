@@ -176,8 +176,11 @@ Out Run needs steering, gas, brake and a two-speed gear shift. Steering mode is 
 | Joystick (default) | Port 1 left/right (full lock) | Fire | POTX button | POTY button |
 | Paddle (port 2) | Paddle POTX | Paddle button 1 | Paddle button 2 | `C` (POT buttons are not read in paddle mode) |
 | Mouse (port 1) | Amiga mouse left/right | Left button | Right button | Push mouse forward = high, pull back = low |
+| Single fire | Port 1 left/right (full lock) | Fire | Joystick down | Joystick up (each push switches gear) |
 
 In mouse mode, port 1's direction lines carry the mouse signals, so they are not read as a joystick.
+
+**Single fire** is for one-button joysticks and follows the Amiga AGA version of Out Run. In this mode the gear always toggles, whatever **Gear: toggle** is set to, so each push of up (or `C`, or the POTY button) switches between low and high gear. The POT buttons still work, so on a two-button joystick whose second button is on pin 9 (POTY) that button also changes gear. Pushing a diagonal while steering also brakes (down) or changes gear (up), as in the Amiga version.
 
 | Game action | Keyboard |
 |---|---|
